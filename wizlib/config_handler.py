@@ -69,6 +69,13 @@ class ConfigHandler(Handler):
                 data = yaml.safe_load(file)
                 return data
 
+    @property
+    def separator(self):
+        """Separator for single-string lookups, from the app's
+        config_separator. Defaults to '-' when there is no app (such as with
+        fake() or injected data) or the app doesn't set one."""
+        return getattr(self.app, 'config_separator', None) or '-'
+
     @staticmethod
     def env(name):
         if (envvar := name.upper().replace('-', '_')) in os.environ:
@@ -90,14 +97,28 @@ class ConfigHandler(Handler):
         itself contain hyphens), e.g. get('myapp', 'classify',
         'auto-threshold'). The environment override is the keys joined with
         underscores, with hyphens replaced by underscores, upper-cased, e.g.
-        MYAPP_CLASSIFY_AUTO_THRESHOLD."""
+        MYAPP_CLASSIFY_AUTO_THRESHOLD.
+
+        If the app sets config_separator to something other than '-' (such as
+        '.'), a single argument is split on that separator instead and the
+        parts are treated exactly like separate arguments, so
+        get('myapp.classify.auto-threshold') is the same as the example
+        above. A single argument without the separator is then one literal
+        key, hyphens included."""
 
         if not keys:
             raise TypeError('ConfigHandler.get() requires at least one key')
 
         if len(keys) == 1:
             data_path = keys[0]
-            return self._lookup(data_path, data_path, data_path.split('-'),
+            separator = self.separator
+            if separator == '-':
+                return self._lookup(data_path, data_path,
+                                    data_path.split('-'), repr(data_path))
+            parts = data_path.split(separator)
+            if len(parts) > 1:
+                return self.get(*parts)
+            return self._lookup(data_path, data_path, [data_path],
                                 repr(data_path))
 
         keys = tuple(keys)

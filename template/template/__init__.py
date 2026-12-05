@@ -11,3 +11,8 @@ class TemplateApp(WizApp):
     base = TemplateCommand
     name = 'template'
     handlers = [StreamHandler, ConfigHandler, UIHandler]
+
+    # Separator for single-string config lookups. The default '-' means
+    # config.get('template-host'). Set to '.' to use dotted keys instead, e.g.
+    # config.get('template.some-section.some-key').
+    config_separator = '-'

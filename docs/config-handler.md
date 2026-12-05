@@ -100,6 +100,28 @@ Note that different paths can map to the same environment variable name. For exa
 
 As with single-argument lookups, 1Password secret references are resolved (see below), missing values return `None`, and values are cached against the full path (the tuple of keys), so an explicit path never collides with a single-string lookup in the cache.
 
+## Key Separator
+
+By default, a single-string lookup is split on hyphens. An app can choose a different separator, such as `.`, by setting the `config_separator` class attribute on its `WizApp` subclass. The default is `'-'`, which keeps the behaviour described above.
+
+```python
+class Filez4EvaApp(WizApp):
+    name = 'filez4eva'
+    config_separator = '.'
+```
+
+With a separator other than `'-'`, a single-string lookup is split on that separator and the parts are treated exactly like an explicit key path: each part is a literal key, so hyphens inside a part are kept.
+
+```python
+threshold = self.app.config.get('filez4eva.classify.auto-threshold')  # 0.8
+# Same as:
+threshold = self.app.config.get('filez4eva', 'classify', 'auto-threshold')
+```
+
+The two forms share everything: the environment variable override (`FILEZ4EVA_CLASSIFY_AUTO_THRESHOLD`), the cache entry, 1Password secret resolution, and values from `ConfigHandler.fake()`. A string without the separator is a single literal key, so with `'.'`, `get('tool-use')` looks for a top-level `tool-use:` key rather than `tool: use:`. Multi-argument lookups work the same regardless of the separator.
+
+The separator comes from the app the handler belongs to. A `ConfigHandler` created on its own (for example with `data=` or `fake()`) uses `'-'`; to test with another separator, set the handler's `app` to an instance (or class) of your app.
+
 ## 1Password Secret References
 
 A string value in the YAML configuration file (or injected data) can be a [1Password secret reference](https://developer.1password.com/docs/cli/secret-references/), which you can copy from the 1Password app:
@@ -215,6 +237,14 @@ Faked values are also found by explicit key paths. A keyword argument's undersco
 ```python
 myapp.config = ConfigHandler.fake(filez4eva_classify_auto_threshold='0.5')
 assert myapp.config.get('filez4eva', 'classify', 'auto-threshold') == '0.5'
+```
+
+For an app with a `config_separator` other than `'-'`, attach the fake handler to the app so dotted lookups use the app's separator:
+
+```python
+myapp.config = ConfigHandler.fake(filez4eva_classify_auto_threshold='0.5')
+myapp.config.app = myapp
+assert myapp.config.get('filez4eva.classify.auto-threshold') == '0.5'
 ```
 
 Note that the `ConfigHandler.fake` approach only works with string values.
