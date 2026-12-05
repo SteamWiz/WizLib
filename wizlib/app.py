@@ -32,6 +32,13 @@ class WizApp:
     # List of Handler classes used by this app (override)
     handlers = []
 
+    # Separator for single-string ConfigHandler lookups (override). The
+    # default '-' splits get('myapp-host') into a path. Any other value, such
+    # as '.', splits on that instead and treats each part as a literal key, so
+    # get('myapp.classify.auto-threshold') is the same as
+    # get('myapp', 'classify', 'auto-threshold').
+    config_separator = '-'
+
     # Set some default types so linting works
     ui: UI
 
