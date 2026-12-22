@@ -1,8 +1,8 @@
 # Design note: a local MCP server for WizLib apps
 
 Design spike for #17, the first step of #16. This note proposes a design and
-makes no changes. Francis decides from it, and the stories in
-[Proposed split](#7-proposed-split) are written from his decisions.
+makes no code changes. Its open questions are listed at the end, and the
+stories in [Proposed split](#7-proposed-split) follow once they're settled.
 
 Checked against these versions on 2026-12-21:
 
@@ -270,7 +270,7 @@ hide from the user's own model. The model reads it and can retry.
 
 | Annotation | Where | Why it can't be derived |
 |---|---|---|
-| `prompt='Item'` on `add_argument()` | the argument | Whether a command asks for a value is decided at run time inside `handle_vals()`. Nothing static says that `add`'s optional positional `markup` is in fact needed. Francis decided that such values become required tool inputs, so they must be declared. See section 3 and change S3. |
+| `prompt='Item'` on `add_argument()` | the argument | Whether a command asks for a value is decided at run time inside `handle_vals()`. Nothing static says that `add`'s optional positional `markup` is in fact needed. #16 asks for such values to become required tool inputs, so they must be declared. See section 3 and change S3. |
 | `interactive = True` | command class | A command that launches an editor or GUI isn't visible from its arguments. See section 3. |
 
 Not annotations but worth doing in Busy: write `help=` strings and
@@ -609,7 +609,7 @@ impact on existing apps, and when it should land. All are non-breaking
   `self.app.ui.get_text(f"{prompt}: ")` for each prompted argument not
   `provided()`, using the command's kept parser (S2). The MCP schema lists
   prompted arguments as required.
-- **Why**: implements Francis's "prompted values become required tool
+- **Why**: implements #16's "prompted values become required tool
   inputs" with one keyword, where arguments are already declared. It also
   removes repeated prompting code. This is the "prompting for missing
   values" separation suggested on #16.
@@ -684,8 +684,7 @@ that belongs to the server story.
 
 ## 7. Proposed split
 
-Draft stories, in order. All WizLib changes are minor releases. Releases
-are Francis's.
+Draft stories, in order. All WizLib changes are minor releases.
 
 **1. WizLib: `run()` returns values (S1).**
 AC:
@@ -765,7 +764,7 @@ Later and out of scope here: other apps; Dyngle onto the WizLib server
 (removes Dyngle's `mcp` pin and server); configured subcommands as tools
 (its own epic).
 
-### Open questions for Francis
+### Open questions
 
 1. **Accept `mcp>=2.4,<3` as an optional extra** rather than a hard
    dependency? And should Busy depend on `wizlib[mcp]` directly (so
