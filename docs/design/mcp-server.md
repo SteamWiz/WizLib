@@ -17,8 +17,10 @@ File references such as `wizlib/app.py:103` point to those commits. Before
 writing this note I built a throwaway prototype: a generic server of about
 200 lines, a `busy-mcp` entrypoint and checks. It ran in a sandbox
 (`python-dev:1`, Python 3.13.16, `mcp` 2.4.0, no network) against WizLib's
-test app and Busy. Results from it are marked *(prototype)*. It isn't part of
-this PR.
+test app and Busy. A second prototype checked the refactoring proposed in S0.
+It translated every Busy command's `add_args()` into declarations, rendered
+Busy's CLI from them, and ran Busy's tests. Results from both are marked
+*(prototype)*. Neither is part of this PR.
 
 ## Summary
 
@@ -28,17 +30,26 @@ this PR.
   protocol eras (2024-11-05 to 2025-11-25 by handshake, and 2026-07-28), so
   client protocol versions don't matter. All four clients can launch a local
   stdio server.
+- **Commands declare their inputs, and each interface renders them** (S0,
+  the main structural change). `add_args(parser)` is argparse, so today a
+  command's definition *is* a CLI parser. It would be replaced by `Input`
+  declarations on the command class that don't assume any interface. The
+  CLI renders them to argparse (the command lines users type don't change),
+  MCP renders them to JSON Schema, and later interfaces render them their
+  own way. `handle_vals()` keeps its signature, but prompting for missing
+  values moves into the declarations. During migration, a bridge translates
+  `add_args()` at run time, so unmigrated apps keep working, and a codemod
+  writes the declarations. *(Prototype)* with every Busy command's
+  `add_args()` replaced by generated declarations, all 271 Busy tests
+  passed.
 - **Mapping**: one tool per command. The tool name is the command `name`, the
-  description is the command docstring, and the input schema is generated
-  from the command's own `add_args()` argparse actions. A call is turned back
-  into a command line and parsed by the same parser, so argparse does the
-  type conversion, defaults, `choices` and the mutually exclusive groups,
-  just as it does on the CLI. The result and status become text content.
-  Errors become `is_error` results.
-- **New annotations**, only two: `prompt=` on `add_argument()`, for a value
-  the command asks for when it's missing (this makes the input required),
-  and `interactive = True` on a command class that needs a person (an
-  editor, a GUI). Neither exists today in WizLib or Busy.
+  description is the command docstring, and the input schema comes from the
+  declared inputs. Calls are validated against that schema. The result and
+  status become text content, and errors become `is_error` results.
+- **New annotations**, only two: `prompt=` on an input, for a value the
+  command asks for when it's missing (this makes the input required), and
+  `interactive = True` on a command class that needs a person (an editor, a
+  GUI). Neither exists today in WizLib or Busy.
 - **Exposure**: every named command is a tool by default, except
   `interactive` ones. A `--tools` launch option narrows the list.
 - **Entrypoint**: a separate console script per app (`busy-mcp`) that calls
@@ -48,11 +59,12 @@ this PR.
 - **asyncio**: each call runs the sync command in a worker thread, one call
   at a time, on a new app instance. Tests use the SDK's in-memory `Client`,
   plus one stdio smoke test.
-- **Structural changes**: four small, non-breaking changes are recommended
-  before or with the server: a `run` that returns values, parsers kept per
-  command, `prompt=`, and a non-interactive UI. Two more are independent and
-  can come later: reading stdin lazily in `StreamHandler`, and moving
-  confirmation into WizLib.
+- **Other structural changes**, all non-breaking: a `perform()` that returns
+  values instead of printing them, a non-interactive UI, and the
+  `interactive` attribute, before or with the server. Two more are
+  independent and can come later: reading stdin lazily in `StreamHandler`,
+  and moving confirmation into WizLib. The only breaking step is removing
+  `add_args()` in a later major release, once apps have migrated.
 
 ---
 
@@ -191,20 +203,26 @@ things follow:
 
 ### Options considered
 
-1. **Schema from the argparse actions, call by rebuilding a command line**
-   (recommended). Build the input schema from the parser that `add_args()`
-   fills. On a call, validate the arguments, turn them back into argv, and
-   run them through the same parser.
+1. **Schema from the argparse actions, call by rebuilding a command line.**
+   Build the input schema from the parser that `add_args()` fills. On a call,
+   validate the arguments, turn them back into argv, and run them through
+   the same parser. This works today with no change to apps, but it ties
+   every interface to argparse and to the CLI's shape. Whatever argparse can
+   express and JSON can't (custom `type=` callables, an option whose value
+   is optional) leaks into the tools.
 2. **Schema from argparse, call by building the namespace directly.** This
    skips argparse on the way in, so type conversion, `choices`, defaults and
    mutually exclusive groups would have to be re-implemented, and they would
    drift from the CLI.
 3. **Declare tool inputs separately** (a dataclass or a dict per command).
-   This is the most precise, but every argument is declared twice. That goes
-   against "derive from conventions with as few new annotations as
-   possible".
+   This is the most precise, but every argument is declared twice.
+4. **Declare inputs once, without assuming an interface, and render them per
+   interface** (recommended, S0). Each command declares its inputs as
+   `Input` attributes. The CLI renders them to argparse and MCP renders them
+   to JSON Schema. Option 1 remains as the bridge for commands that haven't
+   migrated yet.
 
-### Recommendation: option 1
+### Recommendation: option 4, with option 1 as the bridge
 
 **Tool name**: the command's `name` (`add`, `view`, `pop1`). This fits MCP's
 name rule of letters, digits, `_`, `-` and `.`. Hosts namespace tools by
@@ -213,36 +231,50 @@ no need to prefix. Aliases (`key`, such as `d` for `delete`) aren't exposed.
 
 **Description**: the command's own class docstring, from `cls.__dict__`, not
 an inherited one. Without a docstring, it is ``Run the `busy add` command``.
-If the parser has mutually exclusive groups, add a sentence such as "Use at
+If the command has mutually exclusive inputs (`group=`), add a sentence such as "Use at
 most one of: fixed, format, jinja, list."
 
-**Input schema**: one property per argparse action, except `--help`:
+**Input schema**: one property per declared input (S0):
 
-| argparse | JSON Schema |
+| `Input` | JSON Schema |
 |---|---|
-| `store_true`, `store_false`, `store_const` | `boolean` |
-| `type=int` / `type=float` | `integer` / `number` |
-| anything else | `string` |
-| `nargs='*'`, `'+'` or N>1, or `action='append'` | `array` of the above |
-| `choices=` | `enum` |
-| `default=` (JSON-able, not `None`) | `default` |
+| annotation `str`, `int`, `float`, `bool` | `string`, `integer`, `number`, `boolean` |
+| annotation `list[T]` | `array` of `T` |
+| `choices=` (a list, or a callable of the app) | `enum` |
+| `default=` (not `None`, not on a prompted input) | `default` |
 | `help=` | `description` |
+| `prompt=` or `required=True` | listed in `required` |
+| `group=` | a sentence in the description ("Use at most one of: ..."), checked on each call |
 
-- **Property names**: the long option as typed on the CLI, without dashes
-  and with `-` turned into `_` (`--queue` gives `queue`, `--state` gives
-  `state`, `--add-tag` gives `add_tag`). For positionals, the `dest`. The
-  `dest` (`queue_name`, `collection_state`) is an internal name that the
-  model never sees.
-- **Required**: positionals with `nargs` `None` or `'+'`, options with
-  `required=True`, and arguments marked `prompt=` (section 3).
+- **Property names**: the input's external name: `name=`, or else the
+  attribute (`queue`, `state`, `add_tag`). The attribute (`queue_name`,
+  `collection_state`) is internal, and the model never sees it.
 - `"additionalProperties": false`.
 
 **Call**: validate `arguments` against the schema with `jsonschema` and
-return the error's `.message` if it fails. Then build argv: options as
-`--long=value`, flags as `--long`, append-options repeated, and positionals
-after `--`. Run `parser.parse_args(argv)`, then run the command with those
-values. *(Prototype)* this handled `"-starts with a dash"` as `add` markup,
-gave argparse's own message for `list` together with `format` (a mutually
+return the error's `.message` if it fails. Check the groups. Then map the
+external names to attributes and run `app.perform(name, values)` (S1). No
+command line is involved.
+
+**Commands still on `add_args()`** (the bridge) get the same schema, from
+their argparse actions translated into `Input`s:
+
+| argparse | `Input` |
+|---|---|
+| `store_true`, `store_false` | `bool` |
+| `type=int` / `type=float` | `int` / `float` |
+| anything else | `str` |
+| `nargs='*'` or `'+'`, or `action='append'` | `list[...]` |
+| `choices`, `default`, `help`, `required` | the same |
+| a positional | `positional=True`, required if `nargs` is `None` or `'+'` |
+| the long option (`--queue`) and the `dest` (`queue_name`) | `name='queue'` on attribute `queue_name` |
+| a mutually exclusive group | `group=` |
+
+Bridged calls are turned back into argv and parsed by the command's own
+parser, so their behaviour is exactly the CLI's: options as `--long=value`,
+flags as `--long`, append-options repeated, and positionals after `--`.
+*(Prototype)* this handled `"-starts with a dash"` as `add` markup, gave
+argparse's own message for `list` together with `format` (a mutually
 exclusive group), and rejected `state: "later"` with the enum error.
 Limitation: two optional positionals where only the second is given can't be
 expressed as argv. No WizLib, Busy or Dyngle command has two.
@@ -270,7 +302,7 @@ hide from the user's own model. The model reads it and can retry.
 
 | Annotation | Where | Why it can't be derived |
 |---|---|---|
-| `prompt='Item'` on `add_argument()` | the argument | Whether a command asks for a value is decided at run time inside `handle_vals()`. Nothing static says that `add`'s optional positional `markup` is in fact needed. #16 asks for such values to become required tool inputs, so they must be declared. See section 3 and change S3. |
+| `prompt='Item'` on the `Input` | the input | Whether a command asks for a value is decided at run time inside `handle_vals()`. Nothing static says that `add`'s optional positional `markup` is in fact needed. #16 asks for such values to become required tool inputs, so they must be declared. See section 3 and S0. |
 | `interactive = True` | command class | A command that launches an editor or GUI isn't visible from its arguments. See section 3. |
 
 Not annotations but worth doing in Busy: write `help=` strings and
@@ -280,8 +312,10 @@ documentation.
 
 ### Worked example: Busy `add`, `view` and `done`
 
-The schemas were generated by the prototype from Busy 8.2.0's `add_args()`
-as they are. The only addition is `prompt='Item'` on `add`'s `markup`.
+The schemas were generated by the prototypes from Busy 8.2.0's `add_args()`
+as they are, both through the argparse mapping and through the generated
+declarations (S0), with the same result. The only addition is
+`prompt='Item'` on `add`'s `markup`. The calls below ran on the bridge path.
 
 **`add`** (`busy/command/add_command.py`), with no docstring, so the
 description is the fallback ``Run the `busy add` command``:
@@ -300,10 +334,9 @@ description is the fallback ``Run the `busy add` command``:
 }
 ```
 
-`markup` is required only because of `prompt=`. Without it, `nargs='?'`
-makes it optional, and a call without it would reach `get_text('Item: ')`
-and fail at run time. The prototype printed `"default": ""` for `markup`.
-The implementation should drop the default of a prompted argument.
+`markup` is required only because of `prompt=`. Without it, it's an optional
+positional, and a call without it would reach `get_text('Item: ')` and fail
+at run time. A prompted input has no `default` in the schema.
 
 **`view`** (`busy/command/view_command.py`) has `--queue`, `filter` (from
 `QueueCommand`) and `--state` with `choices` (from `CollectionCommand`,
@@ -398,7 +431,7 @@ Commands that prompt only when an argument is missing **aren't**
 interactive. They're exposed, and the prompted values become required tool
 inputs:
 
-- **Declared prompts** (`prompt=`, change S3) are listed in `required`.
+- **Declared prompts** (`prompt=`, S0) are listed in `required`.
 - **Prompts that depend on run-time conditions** can't be required
   statically. Examples are Busy's `defer`/`done` asking for `--when` only if
   the items have no repeat rule (`busy/command/defer_command.py:37-48`), and
@@ -536,7 +569,8 @@ the SDK's public `Client`.
   pytest, so the anyio pytest plugin isn't needed. These cover:
   - the schema generation table
   - required and prompted inputs
-  - argv round-trips (dashes, lists, flags, choices, exclusive groups)
+  - value mapping for declared commands, and argv round-trips for bridged
+    ones (dashes, lists, flags, choices, exclusive groups)
   - results, status and messages
   - errors (exceptions, `AppCancellation`, missing input, validation)
   - `--tools`
@@ -563,7 +597,260 @@ the SDK's public `Client`.
 
 Each change lists where things live today, the proposal, why it helps, the
 impact on existing apps, and when it should land. All are non-breaking
-(minor releases) unless noted.
+(minor releases) unless noted. S2 (kept parsers) and S3 (`prompt=` on
+`add_argument()`) from the first draft of this note are folded into S0.
+
+### S0. Commands declare their inputs, and each interface renders them (recommended, the main change)
+
+#### Today
+
+A command's definition mixes three things:
+
+- **What inputs it takes**: `add_args(parser)` (`wizlib/command.py:22-26`).
+  These are argparse calls, so the declaration *is* a CLI parser. Handlers
+  work the same way (`wizlib/handler.py:13-17`, `--config`/`-c` and so on).
+- **How missing inputs get filled**: `handle_vals()`
+  (`wizlib/command.py:33-36`). It computes defaults (config lookups, stream
+  text), asks the user through `self.app.ui`, validates, and shows previews
+  and confirmations.
+- **What it does**: `execute()`.
+
+The app is the CLI as well. `WizApp.main()`, `start()` and `initialize()`
+(`wizlib/app.py:45-92`) build argparse, and `run()` prints.
+
+Only the first of these, and the app's entry, are tied to the CLI:
+
+- `handle_vals()` takes no arguments, and it reaches the user only through
+  `app.ui`. The UI family was designed from the start for several front ends
+  ("shell, curses, Slack, etc", `wizlib/ui/__init__.py:1-3`).
+- At run time a command is built from a plain dict,
+  `WizCommand(app, **vals)` (`wizlib/command.py:28-31`), which knows nothing
+  about argparse.
+
+So the change is:
+
+- Replace `add_args()` with declarations that don't assume any interface.
+- Keep `handle_vals()`'s signature, but narrow what goes in it.
+- Move the CLI out of `WizApp` into one interface module among others.
+
+#### Proposed: declarations
+
+```python
+from wizlib.inputs import Input, NO_INPUT
+
+
+class QueueCommand(BusyCommand):
+    queue_name: str = Input('tasks', name='queue', short='q',
+                            help='Queue to work on')
+    filter: list[str] = Input(positional=True,
+                              help='Item numbers, ranges or tags')
+
+
+class AddCommand(QueueCommand):
+    """Add an item to the end of a queue"""
+
+    name = 'add'
+    pop: bool = Input(short='p', help='Add it at the top instead')
+    when: str = Input(short='w', help='Plan it for this date instead')
+    markup: str = Input(positional=True, prompt='Item',
+                        help='The new item, in BusyML')
+    filter = NO_INPUT
+```
+
+Rules:
+
+- **Types**: an `Input` is a class attribute, and its annotation gives the
+  type: `str`, `int`, `float`, `bool`, or `list[...]` of one of those.
+- **Choices**: `choices=` takes a list, or a callable of the app for choices
+  known only at run time (Dyngle's operation names,
+  `dyngle/command/run_command.py:41-43`).
+- **Names**: the attribute is the name the command's code uses
+  (`self.queue_name`). `name=` is the external name that every interface
+  shows: `--queue` on the CLI, `queue` as a tool property. It defaults to the
+  attribute name.
+- **Inheritance**: inputs are inherited through the class hierarchy. A
+  subclass redeclares an input to change it (`MultiCollectionCommand` widens
+  `choices`) and uses `NO_INPUT` to drop one. `AddCommand` has no `filter`;
+  today it gets that by not calling `super().add_args()`
+  (`busy/command/add_command.py:17-23`).
+- **Values**: `Input` is a non-data descriptor. `self.markup` reads the value
+  given, or else the default, just as today's plain class attributes do
+  (`when: str = ""`, `busy/command/add_command.py:14`). The declarations
+  replace those attributes.
+- **Meaning that every interface uses**: `help`, `default`, `choices`,
+  `required`, `prompt`, and `group` (mutually exclusive inputs).
+- **Hints for one interface**, which the others ignore: `short=` and
+  `positional=` for the CLI. Other interfaces can add their own optional
+  hints the same way.
+- **Description**: the command's docstring describes it everywhere, in CLI
+  help and as the tool description (this was S2).
+- **Handlers** follow later in the same way. For example, `ConfigHandler`
+  would declare `config: str = Input(short='c')` instead of overriding
+  `add_args()`.
+
+#### How the interfaces use them
+
+- **CLI** (`wizlib/cli.py`, the code now in `WizApp.main()`, `start()` and
+  `initialize()`) renders each command's inputs into its subparser:
+  - a positional input becomes a positional argument, with `nargs='?'` or
+    `'*'` as needed
+  - any other input becomes `--name`/`-short`
+  - `bool` becomes `store_true`
+  - a list option becomes `append`
+  - `group` becomes a mutually exclusive group
+
+  Values come back keyed by attribute. The command lines users type don't
+  change.
+- **MCP** (`wizlib/mcp.py`) renders the inputs to JSON Schema (section 2) and
+  takes values from the call.
+- **Later interfaces** (a TUI form, HTTP, a chat bot) render the same
+  declarations and supply a UI.
+- **Shared run path**: `app.perform(name, values)` (S1) builds
+  `Command(app, **values)`, then runs `handle_vals()` and `execute()`.
+
+#### `handle_vals()`
+
+Keep the method and its signature, which don't depend on any interface. Two
+things change:
+
+- **Prompting for a missing value moves to `prompt=`.**
+  `WizCommand.handle_vals()` asks `app.ui.get_text()` for each prompted input
+  that wasn't provided. An interface that can't ask, such as MCP, lists
+  prompted inputs as required, which is the rule from #16.
+- **What stays**: computed defaults (config lookups), validation, previews
+  and confirmations. The rule is to reach the user only through
+  `self.app.ui` (or `self.confirm()`, S7), and never through argparse,
+  `print()` or `sys.stdin`.
+
+S4 completes the UI contract that each interface implements. Later, MCP's
+2026-07-28 multi-round-trip requests could turn a confirmation into a real
+question put to the user, instead of an error the model has to read.
+
+#### Outputs
+
+These stay the same in substance. `execute()` returns the result and
+`status` holds a short summary. S1 returns them instead of printing them.
+Typed or structured results can come later.
+
+#### Migration
+
+1. **Bridge** (4.x, non-breaking). If a command family still overrides
+   `add_args()`, WizLib translates its argparse actions into `Input`s at run
+   time, using the table in section 2. So MCP and later interfaces work for
+   apps that haven't migrated. The CLI keeps calling `add_args()` directly
+   for those apps, so their CLI behaviour can't change. Migrate a family as a
+   whole: a base class with `add_args()` under declared subclasses, or the
+   reverse, isn't supported.
+2. **Codemod**: `python -m wizlib.migrate busy:BusyApp` prints, for each
+   command class, the declarations to paste in. It prints only what differs
+   from the parent class, `NO_INPUT` for an input that was dropped, and a
+   warning for anything it can't express. The prototype's output for Busy,
+   verbatim apart from shortened help strings:
+
+   ```python
+   class QueueCommand(BusyCommand):
+       queue_name: str = Input('tasks', name='queue', short='q')
+       filter: list[str] = Input(positional=True)
+   class CollectionCommand(QueueCommand):
+       collection_state: str = Input('todo', name='state', short='s', choices=['done', 'todo', 'plan'])
+   class MultiCollectionCommand(CollectionCommand):
+       collection_state: str = Input('todo', name='state', short='s', choices=['done', 'todo', 'plan', 'multi'])
+   class AddCommand(QueueCommand):
+       pop: bool = Input(short='p')
+       when: str = Input(short='w')
+       markup: str = Input('', positional=True)
+       filter = NO_INPUT
+   class ViewCommand(MultiCollectionCommand):
+       fixed: str = Input(short='f', help='comma-separated fields ...', group='group1')
+       format: str = Input(short='t', help='Python str.format template ...', group='group1')
+       jinja: str = Input(short='j', help='Jinja2 template ...', group='group1')
+       list: bool = Input(False, short='i', help='List view ...', group='group1')
+       unique: bool = Input(False, short='u', help='Performs a mildly fuzzy ...')
+   class DoneCommand(Deferable):
+       when: str = Input(name='defer', short='d')
+       yes: bool = Input(short='y')
+   class UpdateCommand(CollectionCommand):
+       add_tags: list[str] = Input(name='add_tag', help='Add a tag ...')
+       remove_tags: list[str] = Input(name='remove_tag', help='Remove a tag ...')
+       set_vals: list[str] = Input(name='set_val', help='Set a data val ...')
+   ```
+
+   The developer then:
+   - names groups
+   - adds `prompt=`, `help=` and docstrings
+   - deletes `add_args()` and the hand-written prompts
+3. **Equivalence check**: the codemod also parses generated sample command
+   lines through the old parser and the one rendered from the declarations,
+   and reports every difference.
+4. **Removal** in 5.0, a major release: the bridge and `add_args()` go, and
+   `WizParser` becomes internal to the CLI interface. This comes after the
+   SteamWiz apps have migrated (Busy, Dyngle, Filez4Eva, Kwark, SwytchIt).
+   All of them use plain argparse arguments.
+
+#### What the prototype showed
+
+The second prototype covered Busy 8.2.0's 28 command classes.
+
+- **Equivalence**: translating every `add_args()` and rendering the CLI from
+  the declarations gave the same parse result for 1288 of 1372 sample
+  command lines. All 84 differences come from one quirk. Busy's `--queue` has
+  `nargs='?'` (`busy/command/__init__.py:181`), so a bare `-q` means "queue
+  `None`". The neutral model has no "option whose value is optional", and
+  the translator warned about it. In the Busy story, Busy decides whether
+  that's a bug (most likely, since a queue of `None` fails later) or needs
+  `const=`.
+- **Busy's tests**: with every Busy command's `add_args()` deleted and its
+  CLI rendered from the generated declarations, all of Busy's 271 tests
+  passed, the same as before.
+- **Two lessons for the codemod**:
+  - `CollectionCommand.add_args()` reads `cls.states`
+    (`busy/command/__init__.py:258-265`), so `MultiCollectionCommand`
+    changes its choices without overriding `add_args()`. The codemod must
+    compare every class in the family with its parent, not only the classes
+    that override `add_args()`.
+  - Declared defaults must be argparse's (`None` for flags), not the old
+    class attributes (`pop: bool = False`). `provided()` counts `False` as
+    given (`wizlib/command.py:38-43`). A first attempt that used the class
+    attributes changed behaviour.
+- **A Python detail**: an input named `list` (`ViewCommand --list`) shadows
+  the builtin inside the class body, so a later `list[str]` annotation in
+  that class fails. Use `typing.List` there, or
+  `from __future__ import annotations`.
+
+#### Alternatives for the declaration form
+
+| Form | Against |
+|---|---|
+| **`Input` descriptors with annotations** (above) | A small descriptor class (about 60 lines in the prototype) |
+| `@dataclass` commands | WizLib moved away from dataclasses for commands (`wizlib/command.py:1`). A generated `__init__` conflicts with `WizCommand(app, **vals)`, and defaults in base classes force field-order rules on subclasses. |
+| A list on the class, `inputs = [Input('queue', ...)]` | No annotation types. Overriding by name in subclasses is manual. Nothing links `self.queue_name` to its declaration. |
+| Pydantic models | JSON Schema for free, but a heavy dependency for every CLI, and a second object model next to the command. |
+| Keep argparse as the shared format (option 1 in section 2) | No change to apps, but every new interface has to read a CLI parser back, along with the CLI's quirks. |
+
+#### Why
+
+- **Interfaces become peers.** The CLI is one renderer among several, and no
+  interface reads another's parser back.
+- **Fidelity.** Types, required and prompted inputs, groups and help are
+  declared, not inferred.
+- **Readability.** A command's inputs sit at the top of the class like
+  dataclass fields, and the hand-written prompt code goes away.
+- **Tests stay the same**: `AddCommand(app, markup='x')` still works.
+
+#### Impact
+
+- **Non-breaking in 4.x**, thanks to the bridge. Apps migrate when they want
+  to; Busy goes first, together with its MCP adoption.
+- **Breaking in 5.0**, when `add_args()` is removed.
+- **Costs**: a new module (about 250 lines in the prototype, translator
+  included), a rewrite of `docs/command.md`, and one pass over every app.
+
+#### When
+
+First. The MCP server then reads `inputs()`, and the argparse mapping in
+section 2 becomes the bridge rather than the design. The bridge also means
+the order isn't forced: if MCP is wanted sooner, the server can ship on the
+bridge and S0 can follow.
 
 ### S1. `run()` returns values; printing is separate (recommended, before the server)
 
@@ -571,7 +858,7 @@ impact on existing apps, and when it should land. All are non-breaking
   command, then prints the result to stdout and the status to stderr. There
   is no way to get the values without capturing the process's streams. Busy
   overrides `run()` to release its storage lock (`busy/__init__.py:55-62`).
-- **Proposed**: `WizApp.perform(**vals)` chooses and runs the command and
+- **Proposed**: `WizApp.perform(name, values)` chooses and runs the command and
   returns `(result, status)`. `run(**vals)` calls `perform()` and prints, as
   before. The MCP server calls `perform()`. An app's per-run cleanup goes in
   `perform()`.
@@ -583,39 +870,6 @@ impact on existing apps, and when it should land. All are non-breaking
   keeps working for the CLI but would be skipped by MCP. The Busy story
   moves it to `perform()`.
 - **When**: before the server, since the server builds on it.
-
-### S2. Parsers kept per command, with descriptions (recommended, with the server)
-
-- **Today**: `WizApp.initialize()` (`wizlib/app.py:76-92`) builds a
-  subparser per command, keeps only the top-level parser, and gives the
-  subparsers no `help` or `description`. So `busy --help` shows no command
-  summaries and `busy add --help` shows no description.
-- **Proposed**: keep `cls.command_parsers = {name: subparser}` and pass the
-  command docstring as `description=` (first line as `help=`). The MCP
-  server reads the same parsers and descriptions.
-- **Why**: one source for argument definitions and descriptions, shared by
-  the CLI and MCP. CLI help improves as a side effect.
-- **Impact**: none (help output only gains text).
-- **When**: with the server, or just before.
-
-### S3. `prompt=` on arguments (recommended, before or with the server)
-
-- **Today**: each command asks for missing values by hand in `handle_vals()`
-  (`busy/command/add_command.py:31-34`, `test/dummy/command/talk_command.py`).
-  Nothing outside the code says which arguments are asked for.
-- **Proposed**: `WizParser.add_argument()` (`wizlib/parser.py:47`) accepts
-  `prompt='Item'`, removes it before calling argparse, and keeps it on the
-  action. `WizCommand.handle_vals()` (`wizlib/command.py:33`) asks
-  `self.app.ui.get_text(f"{prompt}: ")` for each prompted argument not
-  `provided()`, using the command's kept parser (S2). The MCP schema lists
-  prompted arguments as required.
-- **Why**: implements #16's "prompted values become required tool
-  inputs" with one keyword, where arguments are already declared. It also
-  removes repeated prompting code. This is the "prompting for missing
-  values" separation suggested on #16.
-- **Impact**: opt-in. Existing hand-written prompts keep working. Busy's
-  `add` switches to it in the Busy story.
-- **When**: before or with the server. The worked example depends on it.
 
 ### S4. A UI interface and a non-interactive UI (recommended, before the server)
 
@@ -674,9 +928,8 @@ that belongs to the server story.
 
 ### Considered and not recommended
 
-- **Replacing argparse with declared argument classes or dataclasses.** This
-  gives more precise schemas but breaks every app and goes against WizLib's
-  argparse convention. The argparse mapping covers every argument in Busy.
+- **Dropping argparse for the CLI.** S0 changes how inputs are declared, not
+  how the CLI parses them. argparse stays as the CLI interface's engine.
 - **Async commands.** They aren't needed (section 5).
 - **A framework-defined `mcp` command.** See section 4, option B.
 
@@ -686,9 +939,9 @@ that belongs to the server story.
 
 Draft stories, in order. All WizLib changes are minor releases.
 
-**1. WizLib: `run()` returns values (S1).**
+**1. WizLib: `perform()` returns values (S1).**
 AC:
-- `WizApp.perform(**vals)` returns `(result, status)`.
+- `WizApp.perform(name, values)` returns `(result, status)`.
 - `run()` prints exactly as today.
 - Tests cover both.
 - `docs/wiz-app.md` documents `perform()` and says per-run cleanup goes
@@ -702,16 +955,24 @@ AC:
 - Tests: one for each method, and the test app's `eat` and `talk` under it.
 - `docs/ui-handler.md` updated.
 
-**3. WizLib: kept parsers, descriptions and `prompt=` (S2, S3).**
+**3. WizLib: declared command inputs (S0).**
 AC:
-- `WizApp.command_parsers` maps names to parsers.
-- Subparsers get the docstring as `description` and its first line as
-  `help`.
-- `add_argument(..., prompt='X')` is accepted and stored.
-- `WizCommand.handle_vals()` asks for unprovided prompted arguments via
+- `wizlib/inputs.py` with `Input`, `NO_INPUT` and `inputs(cls)`: types from
+  annotations, inheritance, overrides, `name=`, `short=`, `positional=`,
+  `help=`, `default=`, `choices=` (list or callable), `required=`,
+  `prompt=` and `group=`.
+- The CLI moves out of `WizApp` into `wizlib/cli.py`. `WizApp.main()` and
+  `start()` keep working.
+- The CLI renders declared inputs into each subparser, with the command
+  docstring as description.
+- The bridge: families that override `add_args()` use it unchanged on the
+  CLI and are translated for other interfaces.
+- `WizCommand.handle_vals()` asks for unprovided prompted inputs through
   `ui.get_text`.
-- Existing apps' tests pass unchanged.
-- `docs/command.md` documents `prompt=`.
+- `python -m wizlib.migrate module:App` prints declarations per class, with
+  warnings and the parse-equivalence report.
+- `test/dummy` is migrated, and the existing CLI tests pass unchanged.
+- `docs/command.md` describes declarations, and `add_args()` as legacy.
 
 **4. WizLib: local MCP server (sections 1-5, S6).**
 AC:
@@ -719,29 +980,35 @@ AC:
 - `wizlib/mcp.py` with the low-level server.
 - `WizApp.mcp_main()`.
 - `interactive` attribute.
-- The mapping in section 2: schema table, property names, required and
-  prompted inputs, exclusive-group sentence, jsonschema validation, argv
-  round-trip, result/status/messages, errors as `is_error`.
+- The mapping in section 2, from `inputs()`: schema table, required and
+  prompted inputs, group sentence and check, jsonschema validation,
+  result/status/messages, errors as `is_error`.
+- The argv round-trip for bridged commands.
 - Exposure and `--tools` as in section 3.
 - Each call runs in a thread on a new app, one at a time.
 - No `StreamHandler` read of stdin.
-- In-memory tests on `test/dummy` covering each item above.
+- In-memory tests on `test/dummy`, both declared and bridged commands,
+  covering each item above.
 - One stdio smoke test in both modes with stdin kept open.
 - `WizLibTestCase.mcp_tools`/`mcp_call` helpers.
 - A new docs page "MCP server" covering how an app adopts it and client
   configuration for OpenCode, Claude Code and GitLab Duo.
 
-**5. Busy: adopt the MCP server.**
+**5. Busy: declared inputs and the MCP server.**
 AC:
-- Depends on `wizlib[mcp]` (or a `busy[mcp]` extra, per the open question).
-- `busy-mcp = "busy:BusyApp.mcp_main"`.
+- Every command class uses declarations from the codemod, and `add_args()`
+  is gone.
+- The bare `-q` quirk is resolved one way or the other, and the equivalence
+  report is otherwise clean.
+- `prompt='Item'` on `add`'s `markup`, replacing its hand-written prompt.
+- User-facing docstrings and `help=` on every exposed command and input.
+- Depends on `wizlib[mcp]` (or a `busy[mcp]` extra, per the open question),
+  and `busy-mcp = "busy:BusyApp.mcp_main"`.
 - `BusyApp.run` override moved to `perform`.
 - `interactive = True` on `EditorCommandBase` and `PrintCommand`.
-- `prompt='Item'` on `add`'s `markup`, replacing its hand-written prompt.
-- User-facing docstrings on every exposed command, and `help=` on their
-  arguments.
 - Tests for `add`, `view`, `done`/`delete` (confirmation) and exclusion of
-  `edit`/`manage`/`print` via the helpers.
+  `edit`/`manage`/`print` via the helpers. Busy's existing tests pass
+  unchanged.
 - A docs page for `busy-mcp`.
 - Checked by hand in OpenCode: `busy-mcp` connects, lists tools, and `add`
   and `view` work.
@@ -756,9 +1023,15 @@ AC:
 
 **7. WizLib: confirmation and `--yes` (S7).** Optional, after 4.
 AC:
-- `add_yes_arg`/`confirm` are in `WizCommand`.
+- `add_yes_arg`/`confirm` are in `WizCommand` (as a declared `yes` input).
 - The MCP description mentions `yes` for commands that confirm.
 - Busy uses them (a Busy follow-up).
+
+**8. Later: WizLib 5.0.**
+- The bridge and `add_args()` are removed, and handlers declare their
+  inputs.
+- This comes after Dyngle, Filez4Eva, Kwark and SwytchIt have migrated with
+  the codemod (one story each).
 
 Later and out of scope here: other apps; Dyngle onto the WizLib server
 (removes Dyngle's `mcp` pin and server); configured subcommands as tools
@@ -771,8 +1044,8 @@ Later and out of scope here: other apps; Dyngle onto the WizLib server
    `busy-mcp` always works, at the cost of 28 more packages in every Busy
    install), or offer `busy[mcp]`? My recommendation is the extra.
 2. **Default on, with `interactive` and `--tools`**, or opt-in per command?
-3. **Annotation names**: `prompt=` and `interactive`, and `noninteractive`
-   as the UI's name. Do you prefer others?
+3. **Names**: `Input`, `NO_INPUT`, `prompt=`, `interactive`, and
+   `noninteractive` as the UI's name. Should any be different?
 4. **Busy's tool set**: should `null` and the deprecated `list` be tools?
 5. **Stream text as a tool input**: should apps with `StreamHandler` get an
    optional `input` string per tool that becomes `app.stream.text`? Not
@@ -780,4 +1053,16 @@ Later and out of scope here: other apps; Dyngle onto the WizLib server
 6. **Generic runner** (`python -m wizlib.mcp module:App`): include it in
    story 4, or leave it out?
 7. **Order**: should stories 1-3 go first as separate PRs, as above, or be
-   folded into story 4?
+   folded into story 4? In particular, should S0 come before the server (as
+   proposed), or should the server ship on the bridge first?
+8. **Adopt S0 at all?** The alternative is to keep `add_args()` as the
+   definition and have MCP read argparse permanently (option 1 in
+   section 2). That's less work now, but every future interface inherits
+   the CLI's shape.
+9. **Declaration form**: `Input` descriptors with annotations (proposed), or
+   one of the alternatives in S0?
+10. **`handle_vals()`**: keep the name, or rename it (for example to
+    `prepare()`) now that prompting has moved out? A rename touches every
+    app, so I'd keep it.
+11. **When to cut 5.0** (removing `add_args()`): once all five SteamWiz apps
+    have migrated, or keep the bridge indefinitely?
