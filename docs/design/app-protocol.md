@@ -1,6 +1,6 @@
 # Design note: the WizLib app protocol
 
-Design spike for #17, the first step of #16. This note proposes a design and makes no code changes. Its open questions are listed at the end, and the stories in [Proposed split](#11-proposed-split) follow once they're settled.
+Design spike for #17, the first step of #16. This note sets out the design and makes no code changes. The decisions taken on its open questions are listed at the end, and the stories in [Proposed split](#11-proposed-split) follow from it.
 
 The first version of this note proposed an MCP server inside WizLib, started by a console script in each app (`busy-mcp`). The direction has changed:
 
@@ -301,7 +301,7 @@ The CLI is the code now in `WizApp.main()`, `start()` and `initialize()` (`wizli
 Other changes on the CLI:
 
 - **`--yes`/`-y`** is rendered for every command that confirms, from WizLib, replacing Busy's `add_yes_arg()` (`busy/command/__init__.py:19-22`).
-- **Default commands are removed**, with the `dparser` fallback in `start()` and `initialize()` (`wizlib/app.py:55-60`, `80-92`). People type the command (`busy simple`, or a name the app chooses).
+- **Default commands are removed**, with the `dparser` fallback in `start()` and `initialize()` (`wizlib/app.py:55-60`, `80-92`). People type the command: in Busy, `busy simple` replaces plain `busy`.
 - **The UI family stays** for the CLI's own use: `ShellUI.get_text()` and `get_option()` (`wizlib/ui/shell_ui.py:63-86`) are called by the CLI client, not by commands. Commands only call `ui.send()`. The base `UI` gets `get_text()` and `get_option()` declared (today only `send()` is, `wizlib/ui/__init__.py:142-144`).
 - **`StreamHandler`** keeps its CLI behaviour (piped stdin when a command is given, `wizlib/stream_handler.py:17-29`). In protocol mode it's built from the request's `stream` field and never touches stdin. Dyngle, which uses stdin as a payload for `dyngle run`, gets its own input path later.
 - **Interactive commands** (`interactive = True`, inherited) run on the CLI as today and are refused in protocol mode. In Busy: `EditorCommandBase` (`edit`, `manage`) and `PrintCommand` (`print`, which opens a PDF viewer). Later, an editor could become just the CLI's way of filling a long-text input, and the attribute could go.
@@ -380,7 +380,7 @@ For each app, one story:
    - `handle_vals()` becomes `prepare()`, with anything that saves moved into `execute()`
    - selection by position calls `by_position()`
    - docstrings and `help=` written for every command and input, since they become the description other programs read
-   - the default command replaced in docs and habits
+   - the default command replaced in docs (Busy: `busy simple`)
 4. **Conformance tests** with `WizLibTestCase.protocol()`.
 
 The SteamWiz apps that would migrate: Busy first, then Filez4Eva, Kwark, SwytchIt and Newxt. Dyngle needs its own design for operations and payloads. Vernum may be retired instead.
@@ -428,20 +428,23 @@ Draft stories for WizLib 5.0, in order. They land together in the 5.0 release.
 - `id:` filter; numeric and default selection call `by_position()`; the `incomplete` message names the IDs.
 - `interactive = True` on `EditorCommandBase` and `PrintCommand`.
 - Docstrings and `help=` on every command and input.
-- Docs updated for the removed default command.
+- Docs updated for the removed default command: plain `busy` becomes `busy simple`.
 - Busy's tests pass, plus protocol conformance tests for `add`, `view`, `done` and `delete`.
 
 **ThaumWyre** (its own repo, its own spec): the MCP server over this protocol, first served app Busy.
 
 Later and out of scope here: the other apps; Dyngle's input path and its move off its own MCP server; Vernum's future; lazy reading in `StreamHandler` for the CLI.
 
-## Open questions
+## Decisions
 
-1. **JSON-RPC 2.0** for the envelope, or a smaller shape of our own (for example `{"run": {...}}`)? JSON-RPC costs one boilerplate field per message and gives ids, error objects and a published spec.
-2. **Names**: `describe`, `run`, `prepare()`, `need()`, `confirm()`, `by_position()`, `Input`, `NO_INPUT`, `label`, `interactive`, and the request fields `confirm` and `stream`.
-3. **One breaking release, no bridge?** Apps would stay on 4.x until migrated.
-4. **Busy without a default command**: what do people type instead of `busy`? `busy simple`, or a new name such as `busy next`?
-5. **`id:` as Busy's ID filter syntax?**
-6. **Results as text** for protocol 1, with typed results (Busy's `view` as a list of items) later?
-7. **Interactive commands** refused in protocol mode for now, or generalized to long-text inputs from the start?
-8. **The protocol spec's home**: a page in WizLib's docs (proposed), or a separate document both projects point to?
+The open questions in the previous revision of this note were decided on 2026-12-24:
+
+1. **Envelope**: JSON-RPC 2.0, one request or response per line.
+2. **Names**: as proposed: `describe`, `run`, `prepare()` (replacing `handle_vals()`), `need()`, `confirm()`, `by_position()`, `Input`, `NO_INPUT`, `required=` with `label=` (replacing the earlier `prompt=`), `interactive`, and the request fields `confirm` and `stream`.
+3. **One breaking release, WizLib 5.0, with no run-time bridge.** Apps stay on 4.x until they migrate.
+4. **Busy without a default command**: `busy simple` replaces plain `busy`.
+5. **Busy's ID filter**: `id:A003KP`.
+6. **Results are text** in protocol 1. Typed results get their own design later.
+7. **Interactive commands** are refused in protocol mode for now. Generalizing an editor into a long-text input comes later.
+8. **The protocol spec** is a page in WizLib's docs, independent of Python, with JSON Schemas for the messages. ThaumWyre links to it.
+9. **The CLI fulfils needs within the same run**, so a person at the terminal keeps today's prompts and confirmations, including for position-based selections.
