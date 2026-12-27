@@ -111,5 +111,6 @@ WizApp provides built-in error handling through the following mechanisms:
 - `AppCancellation`: A special exception that can be raised to cancel the application with an optional message (printed to stderr, exit status 0)
 - Commands that need more: at a terminal, the person is asked (answering no to a confirmation cancels, exit status 0); otherwise the issues are printed to stderr, exit status 2
 - No command: the usage is printed to stderr, exit status 2
+- Arguments that don't parse (an unknown command, arguments left over, an unknown option, a bad value): one line to stderr, such as `myapp: error: unrecognized arguments: extra`, exit status 2, and the command doesn't run. This is a usage error, so there's no traceback, even in debug mode. A list positional takes the positionals that are together, so `myapp list a -q x b` leaves `b` over
 - Debug mode: When debug=True is passed to start(), exceptions are re-raised for debugging
 - Standard error output: When debug=False, errors are printed to stderr with appropriate formatting

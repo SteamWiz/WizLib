@@ -24,6 +24,7 @@
 # terminal, the issues go to stderr and the exit status is 2. Only the CLI
 # calls the UI's get_text() and get_option(); commands only call send().
 
+from argparse import ArgumentError
 import inspect
 import os
 import shlex
@@ -60,13 +61,20 @@ def main(app_cls):  # pragma: nocover
 
 def start(app_cls, *args, debug=False):
     """Parse the arguments, create the app and run the command. Exits 2 if
-    the command needs more (or no command is given), and 1 on an error
+    the arguments are wrong (an unknown command, arguments left over, a bad
+    value; one line to stderr, even with debug, and the command doesn't run),
+    if the command needs more, or if no command is given; and 1 on an error
     (unless debug, which raises the original exception)."""
     status = 0
     try:
         initialize(app_cls)
-        ns = app_cls.parser.parse_args(args)
-        if ns.command is None and not hasattr(ns, 'help'):
+        try:
+            ns = app_cls.parser.parse_args(args)
+        except ArgumentError as error:
+            ns, status = None, usage_error(app_cls.parser, error)
+        if ns is None:
+            pass  # The command doesn't run
+        elif ns.command is None and not hasattr(ns, 'help'):
             status = no_command(app_cls.parser)
         else:
             app = app_cls(**vars(ns))
@@ -86,6 +94,15 @@ def start(app_cls, *args, debug=False):
             sys.exit(1)
     if status:
         sys.exit(status)
+
+
+def usage_error(parser, error):
+    """The arguments don't parse (such as an unknown command or arguments
+    left over): print one line to stderr, in argparse's style, and return
+    2. A usage error, not a bug, so no traceback."""
+    message = ' '.join(str(error).split())
+    print(f"{parser.prog}: error: {message}", file=sys.stderr)
+    return 2
 
 
 def no_command(parser):
