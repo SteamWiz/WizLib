@@ -2,7 +2,6 @@
 # --yes, and exit 2 without a terminal (docs/design/app-protocol.md,
 # section 6)
 
-from argparse import ArgumentError
 from unittest.mock import patch
 
 from test.dummy import DummyApp
@@ -335,8 +334,9 @@ class TestYes(CLITestCase):
         DummyApp.initialize()
         text = DummyApp.parser.parse_args(['sing', '--help']).help
         self.assertNotIn('--yes', text)
-        with self.assertRaises(ArgumentError):
+        with self.patcherr(), self.assertRaises(SystemExit) as exit:
             DummyApp.start('sing', '--yes', debug=True)
+        self.assertEqual(2, exit.exception.code)
 
     def test_yes_not_an_input(self):
         DummyApp.initialize()

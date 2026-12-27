@@ -3,7 +3,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 from io import StringIO
-from argparse import ArgumentError
 
 from test.dummy.command.math_command import MathCommand
 from wizlib.cli import RED
@@ -116,8 +115,9 @@ class DummyTest(WizLibTestCase):
         self.assertIn('rumba', o.read())
 
     def test_wrong_arg(self):
-        with self.assertRaises(ArgumentError):
+        with self.patcherr(), self.assertRaises(SystemExit) as exit:
             DummyApp.start('dance', '--wrestling', debug=True)
+        self.assertEqual(2, exit.exception.code)
 
     def test_input_file(self):
         with self.patcherr() as o, \

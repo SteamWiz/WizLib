@@ -1,6 +1,7 @@
 from argparse import ArgumentError
 import typing
 
+from wizlib.cli import RED
 from wizlib.cli import add_inputs
 from wizlib.cli import description
 from wizlib.command import WizCommand
@@ -339,7 +340,83 @@ class TestApp(WizLibTestCase):
         o.seek(0)
         self.assertIn('You said "weather"', o.read())
 
+
+class TestUsageErrors(WizLibTestCase):
+    """Arguments that don't parse: one line to stderr, exit status 2, no
+    traceback (even with debug), and the command doesn't run"""
+
+    def usage_error(self, *args, debug=False):
+        with self.patchout() as o, self.patcherr() as e, \
+                self.assertRaises(SystemExit) as exit:
+            DummyApp.start(*args, debug=debug)
+        self.assertEqual(2, exit.exception.code)
+        o.seek(0)
+        e.seek(0)
+        out, err = o.read(), e.read()
+        self.assertEqual('', out)
+        self.assertEqual(1, len(err.splitlines()), err)
+        self.assertTrue(err.startswith('dummy: error: '), err)
+        self.assertNotIn('Traceback', err)
+        self.assertNotIn(RED, err)
+        return out, err
+
+    def test_unknown_command(self):
+        out, err = self.usage_error('frobnicate')
+        self.assertIn("invalid choice: 'frobnicate'", err)
+
     def test_unknown_command_not_a_default_input(self):
         # Without a default command, 'slowly' isn't the drive command's speed
+        out, err = self.usage_error('slowly')
+        self.assertIn("'slowly'", err)
+
+    def test_unknown_command_debug(self):
+        out, err = self.usage_error('frobnicate', debug=True)
+        self.assertIn("'frobnicate'", err)
+
+    def test_unknown_command_after_app_option(self):
+        out, err = self.usage_error('--ui', 'shell', 'frobnicate')
+        self.assertIn("'frobnicate'", err)
+
+    def test_extra_with_no_positionals(self):
+        out, err = self.usage_error('error', 'extra')
+        self.assertIn('unrecognized arguments: extra', err)
+
+    def test_extra_after_positional(self):
+        out, err = self.usage_error('sing', 'la', 'extra')
+        self.assertIn('unrecognized arguments: extra', err)
+
+    def test_extra_after_list_positional(self):
+        # The list takes the positionals together; more after an option are
+        # left over
+        out, err = self.usage_error('count', 'apple', '-b', 'pantry',
+                                    'pear')
+        self.assertIn('unrecognized arguments: pear', err)
+
+    def test_extra_repeated_command(self):
+        # The command line repeated: the second 'sing' is the song, and the
+        # rest is left over
+        out, err = self.usage_error('sing', 'la', 'sing', 'la', debug=True)
+        self.assertIn('unrecognized arguments: sing la', err)
+
+    def test_unknown_option(self):
+        out, err = self.usage_error('sing', '--loudly')
+        self.assertIn('unrecognized arguments: --loudly', err)
+
+    def test_invalid_value(self):
+        out, err = self.usage_error('math', '--value', 'lots')
+        self.assertIn('argument --value', err)
+
+    def test_list_positional_takes_positionals(self):
+        # Valid commands are unchanged: the list takes the positionals
+        # before and after an option, as long as they're together
+        with self.patchout() as o:
+            DummyApp.start('count', '-b', 'pantry', 'apple', 'pear')
+        o.seek(0)
+        self.assertEqual('2 fruit(s) in the pantry basket', o.read())
+
+    def test_parse_args_still_raises(self):
+        DummyApp.initialize()
         with self.assertRaises(ArgumentError):
-            DummyApp.start('slowly', debug=True)
+            DummyApp.parser.parse_args(['frobnicate'])
+        with self.assertRaises(ArgumentError):
+            DummyApp.parser.parse_args(['sing', 'la', 'extra'])
