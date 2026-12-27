@@ -4,6 +4,7 @@ from wizlib.ui import Choice, Chooser
 
 
 class ThankCommand(DummyCommand):
+    """Say thanks, or not"""
 
     name = 'thank'
 

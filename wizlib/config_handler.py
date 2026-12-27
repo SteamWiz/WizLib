@@ -9,7 +9,7 @@ import yaml
 
 from wizlib.handler import Handler
 from wizlib.error import ConfigHandlerError
-from wizlib.parser import WizParser
+from wizlib.inputs import Input
 
 
 class ConfigHandler(Handler):
@@ -23,6 +23,7 @@ class ConfigHandler(Handler):
     """
 
     name = 'config'
+    config: str = Input(short='c', help='Path to a YAML config file')
 
     @classmethod
     def setup(cls, val):
@@ -30,10 +31,10 @@ class ConfigHandler(Handler):
         dict, bypassing file loading, for testing. Possible long-term
         alternative to .fake() below."""
 
-        if isinstance(val, str) or isinstance(val, Path):
-            return cls(file=val)
-        elif isinstance(val, dict) or isinstance(val, list):
+        if isinstance(val, dict) or isinstance(val, list):
             return cls(data=val)
+        elif val is None or isinstance(val, str) or isinstance(val, Path):
+            return cls(file=val)
 
     def __init__(self, file: str = None, data: dict = None):
         """Initiatlize with either a yaml file path or a data block to inject

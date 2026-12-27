@@ -1,4 +1,4 @@
-from wizlib.parser import WizParser
+from wizlib.inputs import Input
 
 from template.command import TemplateCommand
 
@@ -7,11 +7,8 @@ class DoCommand(TemplateCommand):
     """Do something"""
 
     name = 'do'
-
-    @classmethod
-    def add_args(cls, parser: WizParser):
-        super().add_args(parser)
-        # parser.add_argument()
+    # Declare inputs here, for example:
+    # dir: str = Input(short='d', help='Directory to work in')
 
     def handle_vals(self):
         super().handle_vals()

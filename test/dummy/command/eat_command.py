@@ -6,6 +6,7 @@ from wizlib.ui import Choice, Chooser
 
 
 class EatCommand(DummyCommand):
+    """Eat a fruit, chosen from a list"""
 
     name = 'eat'
 

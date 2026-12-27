@@ -1,18 +1,13 @@
-from argparse import ArgumentParser
-
-from wizlib.ui import Choice, Chooser
+from wizlib.inputs import Input
 
 from . import DummyCommand
 
 
 class DanceCommand(DummyCommand):
-    """Simple test of stream handler"""
+    """Dance in a style, from the stream if not given"""
 
     name = 'dance'
-
-    @classmethod
-    def add_args(self, parser: ArgumentParser):
-        parser.add_argument('--style')
+    style: str = Input(help='Style of dance')
 
     def handle_vals(self):
         super().handle_vals()

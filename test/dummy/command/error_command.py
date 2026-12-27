@@ -2,6 +2,7 @@ from . import DummyCommand
 
 
 class ErrorCommand(DummyCommand):
+    """Fail with an error"""
 
     name = 'error'
 

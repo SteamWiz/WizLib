@@ -42,7 +42,7 @@ echo "Hello, World!" | myapp process
 myapp process < input.txt
 
 # Using the --stream option
-myapp process --stream input.txt
+myapp --stream input.txt process
 ```
 
 ## Example Usage in a Command

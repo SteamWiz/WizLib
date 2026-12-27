@@ -3,7 +3,7 @@ from test.dummy.command import DummyCommand
 
 
 class OwnCommand(DummyCommand):
-    """est of multipart config key"""
+    """Say what you own, from a multipart config key"""
 
     name = 'own'
 

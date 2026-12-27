@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 
 from wizlib.handler import Handler
-from wizlib.parser import WizParser
+from wizlib.inputs import Input
 import wizlib.io
 
 
@@ -13,6 +13,8 @@ class StreamHandler(Handler):
     probably be called PipedInputHandler in a future major upgrade."""
 
     name = 'stream'
+    stream: str = Input(short='s',
+                        help='Read input from this file instead of stdin')
 
     def __init__(self, file=None):
         if file:
