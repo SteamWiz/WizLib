@@ -237,3 +237,34 @@ WizLib 5.0 removes `add_args()` from commands and handlers. Replace each `parser
 | `parser.add_argument('--tag', action='append')` | `tag: list[str] = Input()` |
 
 A handler's `default` class attribute becomes the default of its declared option.
+
+### Using the codemod
+
+The codemod writes the declarations for you. Install WizLib 5.0, then run it from the directory you'd run the app from, against the app's code while it still has its `add_args()` methods:
+
+```
+python -m wizlib.migrate myapp:MyApp
+```
+
+The argument is `module:AppClass`. The codemod imports the app, builds each command's and handler's parser the 4.x way (calling `add_args()`), and prints:
+
+- **For each class, the declarations to paste into its body**: only what differs from its parent class, and `attr = NO_INPUT` for an input the class drops (an `add_args()` that doesn't call `super()`). Every class in the command family is compared with its parent, including intermediate classes with no `name`, and classes that don't override `add_args()` but change what it adds (for example through a class attribute that it reads, like `choices=cls.states`). A class with nothing to declare gets `pass`. Handlers in WizLib 4.x style (a `default` attribute, or their own `add_args()`) are included; handlers that already declare inputs, like WizLib's own, are left out.
+- **Notes** where a declaration replaces a class attribute of the same name (delete the old attribute: the declared default comes from argparse's `default=`, not from the class attribute), and where a handler's `default` attribute is no longer used.
+- **Warnings**, naming the class and the argument, for anything the declarations can't express, such as an option whose value is optional (`nargs='?'` on an option), `store_false`, `store_const`, `count`, custom `Action` classes, `type=` other than `int`, `float` or `str`, `metavar=` on an option, a fixed `nargs`, more than one long or short option string, a required mutually exclusive group, `set_defaults()`, and positionals whose order changes. Each warning tells you what the declaration does instead (or that the argument is left out), and appears once, in the class that introduces it.
+- **An equivalence report**: it parses generated sample command lines (no arguments, each option alone and with valid and invalid values, pairs of options, zero to several positionals) with the old parser and with the one rendered from the declarations, and lists every difference with the command line and both results. Command lines that both parsers reject count as the same.
+
+The output is valid Python, with everything but the declarations commented out. It writes no files: you paste the declarations in and delete `add_args()`. It exits with status 1 if the report has differences, and 0 if it's clean.
+
+```python
+# test.migrate_app.command.view_command
+class ViewCommand(QueueCommand):
+    list: bool = Input(short='l', help='One per line')
+    tag: typing.List[str] = Input(short='t', choices=['red', 'green'])
+    dry_run: bool = Input(name='dry-run')
+```
+
+Things to know:
+
+- A `store_true` flag is declared with no default, so it's `None` (not argparse's `False`) when not given, and `provided()` doesn't count it as given. The report lists these flags in a note rather than as differences. Check any code that tests such a flag with `is False`.
+- In a class with an input named like a builtin used in annotations (such as `list`), the codemod writes `typing.List[...]` (or `builtins.int` and so on) for that class's annotations, so add `import typing` or `import builtins` to the module. See the note under "Rules" above.
+- It doesn't convert `handle_vals()`, and doesn't add `label=`s for inputs that `handle_vals()` asks for; do those by hand.
