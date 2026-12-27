@@ -1,18 +1,7 @@
-from argparse import ArgumentError
 import sys
-from dataclasses import dataclass
-import os
-from pathlib import Path
 
-from wizlib.class_family import ClassFamily
 from wizlib.command import WizHelpCommand
-from wizlib.super_wrapper import SuperWrapper
-from wizlib.parser import WizArgumentError, WizParser
 from wizlib.ui import UI
-
-
-RED = '\033[91m'
-RESET = '\033[0m'
 
 
 class AppCancellation(BaseException):
@@ -45,57 +34,27 @@ class WizApp:
     @classmethod
     def main(cls):  # pragma: nocover
         """Call this from a __main__ entrypoint"""
-        cls.start(*sys.argv[1:], debug=os.getenv('DEBUG'))
+        from wizlib import cli
+        cli.main(cls)
 
     @classmethod
     def start(cls, *args, debug=False):
         """Call this from a Python entrypoint"""
-        try:
-            cls.initialize()
-            try:
-                ns = cls.parser.parse_args(args)
-                if (ns.command is None) and (not hasattr(ns, 'help')):
-                    ns = cls.dparser.parse_args(args)
-            except ArgumentError as e:
-                ns = cls.dparser.parse_args(args)
-            app = cls(**vars(ns))
-            app.run(**vars(ns))
-        except AppCancellation as cancellation:
-            if str(cancellation):
-                print(str(cancellation), file=sys.stderr)
-        except BaseException as error:
-            if debug:
-                raise error
-            else:
-                name = type(error).__name__
-                print(f"\n{RED}{name}{': ' if str(error) else ''}" +
-                      f"{error}{RESET}", file=sys.stderr)
-                sys.exit(1)
+        from wizlib import cli
+        cli.start(cls, *args, debug=debug)
 
     @classmethod
     def initialize(cls):
         """Set up the parser for the app class"""
-        cls.parser = WizParser(prog=cls.name)
-        subparsers = cls.parser.add_subparsers(dest='command')
-        cls.dparser = WizParser(prog=f"{cls.name} {cls.base.default}")
-        for command in cls.base.family_members('name'):
-            key = command.get_member_attr('key')
-            aliases = [key] if key else []
-            subparser = subparsers.add_parser(command.name, aliases=aliases)
-            if command.name == cls.base.default:
-                command.add_args(cls.dparser)
-            command.add_args(subparser)
-        for handler in cls.handlers:
-            handler.add_args(cls.parser)
-            # Throws ArgumentError if the default command includes an optional
-            # argument that overlaps with one of the handlers
-            handler.add_args(cls.dparser)
+        from wizlib import cli
+        cli.initialize(cls)
 
     def __init__(self, **vals):
         """Create the app. Only interested in the handlers from the parsed
         values passed in"""
         for hcls in self.handlers:
-            val = vals[hcls.name] if (hcls.name in vals) else hcls.default
+            val = vals[hcls.name] if (hcls.name in vals) else \
+                hcls.option_default()
             handler = hcls.setup(val)
             handler.app = self
             setattr(self, hcls.name, handler)

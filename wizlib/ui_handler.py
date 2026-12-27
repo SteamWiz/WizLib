@@ -2,6 +2,7 @@ from pathlib import Path
 import sys
 
 from wizlib.handler import Handler
+from wizlib.inputs import Input
 from wizlib.ui import UI
 
 
@@ -12,7 +13,7 @@ class UIHandler(Handler):
     returns the UI itself for the command to use."""
 
     name = 'ui'
-    default = 'shell'
+    ui: str = Input('shell', short='u', help='User interface to use')
 
     @classmethod
     def setup(cls, uitype):

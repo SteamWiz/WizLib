@@ -1,15 +1,13 @@
-from argparse import ArgumentParser
+from wizlib.inputs import Input
 
 from . import DummyCommand
 
 
 class MathCommand(DummyCommand):
+    """Multiply a value by 0.6"""
 
     name = 'math'
-
-    @classmethod
-    def add_args(self, parser: ArgumentParser):
-        parser.add_argument('--value', type=float)
+    value: float = Input(help='The value to multiply')
 
     @DummyCommand.wrap
     def execute(self):

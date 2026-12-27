@@ -1,6 +1,5 @@
 # Note that commands once used dataclass, but no longer.
 
-from argparse import ArgumentParser
 from pathlib import Path
 
 from wizlib.class_family import ClassFamily
@@ -15,15 +14,10 @@ class CommandCancellation(BaseException):
 
 
 class WizCommand(ClassFamily, SuperWrapper):
-    """Define all the args you want, but stdin always works."""
+    """Declare inputs as annotated Input attributes (wizlib/inputs.py); the
+    CLI is rendered from them. The command's docstring is its description."""
 
     status = ''
-
-    @classmethod
-    def add_args(self, parser):
-        """Add arguments to the command's parser - override this.
-        Add global arguments in the base class. Not wrapped."""
-        pass
 
     def __init__(self, app=None, **vals):
         self.app = app

@@ -24,10 +24,13 @@ WizApp provides the following methods that you can use without overriding:
 |--------|-------------|
 | `main()` | Class method to call from a `__main__` entrypoint |
 | `start(*args, debug=False)` | Class method to call from a Python entrypoint |
+| `initialize()` | Class method that sets up the app's parsers (`parser`, and `dparser` for the default command) |
 | `run(**vals)` | Perform a command with the specified values |
 | `parse_run(*args)` | For testing, parse just the command part and run |
 
 **Note:** Typically, you don't need to override these methods. They provide the core functionality of the WizApp framework.
+
+`main()`, `start()` and `initialize()` delegate to the command line interface in `wizlib/cli.py` (`cli.main(app_cls)`, `cli.start(app_cls, *args, debug=False)` and `cli.initialize(app_cls)`). The parsers are rendered from the inputs that the commands and handlers declare; see [Command](command.md).
 
 ## Basic Usage
 

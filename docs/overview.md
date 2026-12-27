@@ -14,7 +14,7 @@ A Python framework that simplifies the creation of command-line interface (CLI) 
 - **Standardized use of stdin, stdout, and stderr**: Simplified I/O handling across your application following Unix-style norms
 - **Plugin-type system for handling alternate UIs**: Support for different user interfaces with a vision of supporting shell, repl, terminal, web, Slack, and MCP server interfaces
 - **Simple line editor with completion support**: Enhanced user input experience
-- **Abstracts some of the argparse complexity**: Simplified command-line argument parsing
+- **Declared inputs**: Commands declare their inputs once, and WizLib renders the command line (argparse) from them
 - **Applies conventions to application code structure**: Consistent organization of your application
 - **Supports test-driven development and CI/CD**: Built with testing in mind
 
@@ -27,7 +27,7 @@ A Python framework that simplifies the creation of command-line interface (CLI) 
 
 ## Approach
 
-WizLib wraps the built-in ArgumentParser with a set of functions, classes, and conventions.
+WizLib wraps the built-in ArgumentParser with a set of functions, classes, and conventions. Commands declare their inputs (see [Command](command.md)) and WizLib renders the command line from the declarations.
 
 Commands exist independently. To add a new command, simply add a Python file in the `command` directory with a class definition that inherits from the base command. The command will automatically appear as an option in usage, and the implementation has access to handlers for arguments, inputs, user interfaces, and values from a configuration file for the application.
 
@@ -80,15 +80,15 @@ class SampleCommand(WizCommand):
 4. Create a command in `command/doit_command.py`:
 
 ```python
+from wizlib.inputs import Input
 from sample.command import SampleCommand
 
 class DoitCommand(SampleCommand):
+    """Do a task"""
+
     name = 'doit'
-    
-    @classmethod
-    def add_args(cls, parser):
-        parser.add_argument('task', nargs='?', default='something')
-    
+    task: str = Input('something', positional=True, help='The task to do')
+
     def execute(self):
         return f"Doing {self.task}!"
 ```

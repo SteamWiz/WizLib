@@ -6,7 +6,7 @@ from io import StringIO
 from argparse import ArgumentError
 
 from test.dummy.command.math_command import MathCommand
-from wizlib.app import RED
+from wizlib.cli import RED
 from wizlib.config_handler import ConfigHandler
 from wizlib.error import ConfigHandlerError
 from wizlib.test_case import WizLibTestCase

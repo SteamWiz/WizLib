@@ -1,15 +1,14 @@
 from test.dummy.command import DummyCommand
-from wizlib.parser import WizParser
+from wizlib.inputs import Input
 
 
 class DrawCommand(DummyCommand):
-    """If a command arg overlaps with a base arg"""
+    """Draw a curve
+
+    Its short option -c overlaps with the app's -c for --config."""
 
     name = 'draw'
-
-    @classmethod
-    def add_args(self, parser: WizParser):
-        parser.add_argument('--curve', '-c')
+    curve: str = Input(short='c', help='Kind of curve to draw')
 
     @DummyCommand.wrap
     def execute(self):

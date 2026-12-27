@@ -1,17 +1,13 @@
 
 from test.dummy.command import DummyCommand
-from wizlib.parser import WizParser
+from wizlib.inputs import Input
 
 
 class DriveCommand(DummyCommand):
-    """Simple test of config"""
+    """Drive the vehicle from the config (the default command)"""
 
     name = 'drive'
-    speed: str = 'lazily'
-
-    @classmethod
-    def add_args(self, parser: WizParser):
-        parser.add_argument('speed', default='fast', nargs='?')
+    speed: str = Input('fast', positional=True, help='How fast to drive')
 
     def execute(self):
         val = self.app.config.get('dummy-vehicle')

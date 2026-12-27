@@ -1,15 +1,12 @@
 from test.dummy.command import DummyCommand
-from wizlib.parser import WizParser
+from wizlib.inputs import Input
 
 
 class SingCommand(DummyCommand):
-    """Simple test of argument"""
+    """Sing a song"""
 
     name = 'sing'
-
-    @classmethod
-    def add_args(self, parser: WizParser):
-        parser.add_argument('song', default='yum', nargs='?')
+    song: str = Input('yum', positional=True, help='The song to sing')
 
     @DummyCommand.wrap
     def execute(self):
