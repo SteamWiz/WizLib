@@ -15,7 +15,7 @@ When implementing a command, you:
 1. Define a `name` attribute that users will type to invoke the command
 2. Write a docstring, which is the command's description
 3. Declare the command's inputs
-4. Override `handle_vals` (optional) to process the values, and `execute` to perform the command's action
+4. Override `prepare` (optional) to check and complete the values, and `execute` to perform the command's action
 
 ## Declared Inputs
 
@@ -71,7 +71,7 @@ options:
 - **Types**: the annotation gives the type: `str`, `int`, `float`, `bool`, or `list[...]` of one of those. An input without an annotation, or with another type, raises `TypeError`.
 - **Names**: the attribute is what the command's code uses (`self.queue_name`). `name=` is the external name every interface shows: `--queue` on the command line, `queue` in the schema. It defaults to the attribute name.
 - **Inheritance**: inputs are inherited. A subclass redeclares an input to change it and assigns `NO_INPUT` to drop one.
-- **Values**: `Input` is a non-data descriptor, so `self.markup` reads the value given, or else the default. Assigning `self.markup = ...` (for example in `handle_vals`) sets the value.
+- **Values**: `Input` is a non-data descriptor, so `self.markup` reads the value given, or else the default. Assigning `self.markup = ...` (for example in `prepare`) sets the value.
 - **Meaning shared by every interface**: `help`, `default`, `choices` (a list, or a callable that takes the app, for choices known only at run time), `required`, `label` (the short text used when asking a person for it) and `group` (inputs of the same group are mutually exclusive).
 - **Command line only**: `short=` (the one-letter option, `-q`) and `positional=` (a positional argument instead of an `--option`). Other interfaces ignore them.
 - **Description**: the command's own docstring is its description in `myapp <command> --help`, and its first paragraph is the summary in `myapp --help`. Docstrings aren't inherited from base commands.
@@ -110,30 +110,68 @@ class ConfigHandler(Handler):
 
 The parsed value, or else the input's default, is passed to the handler's `setup()`. WizLib's handlers declare `--config`/`-c`, `--stream`/`-s` and `--ui`/`-u` (default `shell`).
 
-## The `handle_vals` Method
+## Two Phases
 
-This method processes and validates the input values. It's also where you can prompt for missing values or set calculated values.
+A command runs in two phases:
 
-**Method Signature:**
+1. **`prepare()`** checks and completes the inputs: it computes defaults, resolves selections, validates, and reports what's missing or wrong. It **has no lasting side effects**: it may read storage and change things in memory, but it saves nothing.
+2. **`execute()`** does the work and returns the result.
+
+`WizApp.perform()` (see [WizApp](wiz-app.md)) runs them. First it checks the given values against the declared constraints: required inputs, types, choices and exclusive groups (`group=`). Then it calls `prepare()`, and then `execute()`, but only if no issues were found. A command doesn't prompt; it records *issues*, and the caller decides what to do with them (another program resubmits with more inputs; the command line prints them for now).
+
+If the declared constraints fail, `prepare()` doesn't run (so it can rely on the values being of the declared types and choices), and the outcome lists the constraint issues. Otherwise every issue `prepare()` records is returned together.
+
+### The `prepare` Method
+
 ```python
-def handle_vals(self):
-    super().handle_vals()
-    # Process values here
+def prepare(self):
+    super().prepare()
+    if not self.when and not self.has_repeat_rule():
+        self.need('when', 'missing', "When should it come back?")
+    self.confirm(f"Done {self.summarize()}", preview=self.selected_items_list)
 ```
 
-**Example:**
-```python
-def handle_vals(self):
-    super().handle_vals()  # Always call the superclass method first
+Always call `super().prepare()` first. `prepare()` replaces WizLib 4's `handle_vals()`: rename it, move anything that saves into `execute()`, and replace prompts with `need()` and `confirm()` (a `ui.get_text()` for a missing input usually becomes `required=True` with a `label=` on the declaration).
 
-    # Check if an input was provided, prompt if not
-    if not self.provided('filename'):
-        self.filename = self.app.ui.get_text('Filename: ')
+The `provided()` method (which you should not override) helps you check if an input was provided. It counts `False` as provided, which is why `bool` inputs default to `None`.
+
+### `need(input, problem, message, choices=None, default=None)`
+
+Records an issue with an input:
+
+- `input`: the input's attribute name or external name (an attribute name is reported as its external name)
+- `problem`: `'missing'` (a value is needed) or `'invalid'` (the value isn't acceptable)
+- `message`: text for a person: a short label to ask for the value with, or what's wrong
+- `choices`, `default`: optional, the acceptable values and a suggested one
+
+The declared constraints produce the same issues: a missing required input is `missing`, with the input's `label` (or its name) as the message; a value of the wrong type, a value not in `choices`, or a second input of an exclusive group is `invalid`.
+
+### `confirm(message, preview=None)`
+
+Asks for confirmation, unless the request confirmed (`perform(..., confirm=True)`). It records a `confirm` issue with the question in `message` and, optionally, a `preview` of what would happen: text, or a list of lines. It returns whether the request confirmed. Since whether a confirmation is needed often depends on what was selected, call it at the end of `prepare()`.
+
+### `by_position(message=None)`
+
+Call it in `prepare()` when the command resolved a selection by position: a number in a list, or a default such as "the top item". Positions can change before a request is resubmitted, so **a request that selects by position never gets `Needs`**: if any issues are recorded, the outcome is the `Incomplete` error instead, with the same issues. `message` tells the caller how to select the same things stably, for example by naming their IDs. A positional request with every input and `confirm` given runs at once.
+
+The rule applies to other programs, not to the command line, which deals with issues within the same run.
+
+### `interactive`
+
+A class attribute, default `False`, inherited by subclasses. Set `interactive = True` on a command that needs a person at a terminal, such as one that opens an editor or a viewer. It runs on the command line as usual, and `perform()` refuses it (the `Interactive` error) unless called with `cli=True`.
+
+### On the command line
+
+The command line calls `perform()`. If the outcome is `Needs`, it prints the issues to stderr and exits with status 2, for example:
+
+```
+$ myapp paint red -n 0
+invalid coats: At least one coat
+confirm: Paint the wall red?
+  0 coat(s) of red
 ```
 
-**Important:** Always call `super().handle_vals()` at the beginning of your implementation to ensure proper inheritance.
-
-The `provided()` method (which you should not override) helps you check if an input was provided by the user. It counts `False` as provided, which is why `bool` inputs default to `None`.
+Prompting for them at a terminal comes in a later release.
 
 ## The `execute` Method
 
@@ -168,15 +206,15 @@ def execute(self):
 
 ## Command Cancellation
 
-If a command needs to be cancelled, it can raise a `CommandCancellation` exception:
+If a command needs to be cancelled, it can raise a `CommandCancellation` exception (or `AppCancellation`, from `wizlib.app`), in `prepare()` or `execute()`. The outcome is the `Cancelled` error with the exception's message; the command line prints the message to stderr and exits with status 0.
 
 ```python
 from wizlib.command import CommandCancellation
 
-def handle_vals(self):
-    super().handle_vals()
-    if not self.provided('filename'):
-        raise CommandCancellation("No filename provided")
+def prepare(self):
+    super().prepare()
+    if self.app.config.get('myapp-readonly'):
+        raise CommandCancellation("Read-only")
 ```
 
 ## Complete Example
@@ -187,7 +225,6 @@ Here's a complete example of a command implementation:
 import os
 import sys
 
-from wizlib.command import CommandCancellation
 from wizlib.inputs import Input
 
 from myapp.command import MyAppCommand
@@ -205,13 +242,14 @@ class ProcessCommand(MyAppCommand):
                         help='Output format')
     verbose: bool = Input(short='v', help='Enable verbose output')
 
-    def handle_vals(self):
-        super().handle_vals()
-        # Required with a label, so optional on the command line: ask for it
-        if not self.provided('filename'):
-            self.filename = self.app.ui.get_text('Filename: ')
+    def prepare(self):
+        super().prepare()
+        # A missing filename is reported by WizLib, from required=True; here
+        # it's given, so check it
         if not os.path.exists(self.filename):
-            raise CommandCancellation(f"File not found: {self.filename}")
+            self.need('filename', 'invalid',
+                      f"File not found: {self.filename}")
+        self.confirm(f"Process {self.filename}?")
 
     @MyAppCommand.wrap
     def execute(self):
@@ -267,4 +305,4 @@ Things to know:
 
 - A `store_true` flag is declared with no default, so it's `None` (not argparse's `False`) when not given, and `provided()` doesn't count it as given. The report lists these flags in a note rather than as differences. Check any code that tests such a flag with `is False`.
 - In a class with an input named like a builtin used in annotations (such as `list`), the codemod writes `typing.List[...]` (or `builtins.int` and so on) for that class's annotations, so add `import typing` or `import builtins` to the module. See the note under "Rules" above.
-- It doesn't convert `handle_vals()`, and doesn't add `label=`s for inputs that `handle_vals()` asks for; do those by hand.
+- It doesn't convert `handle_vals()` to `prepare()`, and doesn't add `label=`s for inputs that `handle_vals()` asks for; do those by hand (see [Two Phases](#two-phases)).

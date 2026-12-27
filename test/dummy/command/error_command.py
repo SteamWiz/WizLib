@@ -8,4 +8,5 @@ class ErrorCommand(DummyCommand):
 
     @DummyCommand.wrap
     def execute(self):
+        self.app.ui.send('About to divide')
         return 2/0

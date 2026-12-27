@@ -9,8 +9,8 @@ class DanceCommand(DummyCommand):
     name = 'dance'
     style: str = Input(help='Style of dance')
 
-    def handle_vals(self):
-        super().handle_vals()
+    def prepare(self):
+        super().prepare()
         if not self.provided('style'):
             self.style = self.app.stream.text
 

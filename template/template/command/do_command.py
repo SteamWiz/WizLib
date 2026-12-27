@@ -10,8 +10,10 @@ class DoCommand(TemplateCommand):
     # Declare inputs here, for example:
     # dir: str = Input(short='d', help='Directory to work in')
 
-    def handle_vals(self):
-        super().handle_vals()
+    def prepare(self):
+        """Check and complete the inputs; no lasting side effects. Record
+        problems with self.need() and ask with self.confirm()."""
+        super().prepare()
         # if not self.provided('dir'):
         #     self.dir = self.app.config.get('filez4eva-source')
 

@@ -10,8 +10,8 @@ class EatCommand(DummyCommand):
 
     name = 'eat'
 
-    def handle_vals(self):
-        super().handle_vals()
+    def prepare(self):
+        super().prepare()
         if not self.provided('fruit'):
             chooser = Chooser('Pick one', None, [
                 Choice('apples', 'a'),

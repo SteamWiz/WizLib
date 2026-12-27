@@ -145,6 +145,31 @@ def test_command_execution(self):
     self.assertEqual(100, result)
 ```
 
+Calling `execute()` directly skips `prepare()` and the declared-constraint checks; call `command.prepare()` first if the command relies on it.
+
+### Testing Outcomes with `perform()`
+
+To test both phases, and what a command needs, use `perform()` with inputs keyed by external name:
+
+```python
+from wizlib.outcome import Incomplete, Needs, Ok
+
+def test_needs_confirmation(self):
+    app = MyApp()
+    outcome = app.perform('delete', {'name': 'draft'})
+    self.assertIsInstance(outcome, Needs)
+    self.assertEqual('confirm', outcome.issues[0]['problem'])
+
+def test_confirmed(self):
+    outcome = MyApp().perform('delete', {'name': 'draft'}, confirm=True)
+    self.assertEqual(Ok('', 'Deleted draft', []), outcome)
+
+def test_position_rule(self):
+    with self.assertRaises(Incomplete) as context:
+        MyApp().perform('delete', {'number': 3})
+    self.assertEqual('confirm', context.exception.issues[0]['problem'])
+```
+
 ### Testing Command Parsing and Execution
 
 To test both argument parsing and command execution:

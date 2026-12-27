@@ -93,14 +93,19 @@ class TestShellUI(WizLibTestCase):
         o.seek(0)
         self.assertEqual('Yummy apples', o.read())
 
-    def test_get_text_from_user(self):
+    def test_missing_input_exits_2(self):
+        # Prompting for needs at a terminal comes with the CLI client story;
+        # for now the issue is printed to stderr
         with \
                 self.patchout() as o, \
-                self.patcherr(), \
-                self.patch_ttyin("I love cheese\n"):
+                self.patcherr() as e, \
+                self.assertRaises(SystemExit) as context:
             DummyApp.start('talk')
+        self.assertEqual(2, context.exception.code)
         o.seek(0)
-        self.assertEqual('You said "I love cheese"', o.read())
+        e.seek(0)
+        self.assertEqual('', o.read())
+        self.assertIn('missing topic: Topic', e.read())
 
     def test_default_option_key(self):
         with \
