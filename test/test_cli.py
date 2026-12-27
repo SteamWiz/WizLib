@@ -202,7 +202,8 @@ class TestRendering(WizLibTestCase):
 
     def test_help_shows_names(self):
         text = help_text(HelpCommand)
-        self.assertIn('--queue QUEUE, -q QUEUE', text)
+        # Python 3.13 argparse shows the metavar once ('--queue, -q QUEUE')
+        self.assertRegex(text, r'--queue( QUEUE)?, -q QUEUE')
         self.assertIn('[item]', text)
         self.assertNotIn('queue_name', text)
 
@@ -310,7 +311,7 @@ class TestApp(WizLibTestCase):
     def test_handler_option_help(self):
         text = DummyApp.parser.parse_args(['--help']).help
         self.assertIn('Path to a YAML config file', text)
-        self.assertIn('--ui UI, -u UI', text)
+        self.assertRegex(text, r'--ui( UI)?, -u UI')
 
     def test_handler_defaults(self):
         vals = vars(DummyApp.parser.parse_args(['error']))
