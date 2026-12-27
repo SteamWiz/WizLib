@@ -332,7 +332,17 @@ class TestInputSchema(TestCase):
         class C(StateCommand):
             last = NO_INPUT
             plain: bool = Input()
-        self.assertEqual(exclusive(C), [['first', 'nth'], ['fancy-output']])
+        self.assertEqual(exclusive(C), [['first', 'nth']])
+
+    def test_same_external_name(self):
+        class C(QueueCommand):
+            other: int = Input(name='queue')
+        with self.assertRaisesRegex(TypeError, r"same name 'queue'"):
+            input_schema(C)
+
+    def test_redeclare_keeps_its_name(self):
+        self.assertEqual(list(input_schema(OtherQueueCommand)['properties']),
+                         ['queue', 'filter'])
 
     def test_builtin_named_inputs(self):
         self.assertEqual(list(inputs(BuiltinNamesCommand)),
@@ -349,8 +359,22 @@ class TestInputSchema(TestCase):
 
     def test_builtin_shadowing_breaks_later_list_annotation(self):
         # Why the test above uses typing.List: without postponed
-        # annotations, a later list[str] in the same body fails.
+        # annotations, a later list[str] in the same body fails, at class
+        # creation on Python 3.11-3.13 and when inputs() reads the
+        # annotations on 3.14+.
         with self.assertRaises(TypeError):
             class C(WizCommand):
                 list: bool = Input()
                 filter: list[str] = Input()
+            inputs(C)
+
+    def test_reading_annotations_mid_loop(self):
+        # On Python 3.14+, reading a class's annotations stores
+        # __annotations__ in its dict; inputs() mustn't be iterating that
+        # dict at the time. Fresh classes, so nothing is cached yet.
+        class A(WizCommand):
+            a: str = Input()
+
+        class B(A):
+            b: int = Input()
+        self.assertEqual(list(input_schema(B)['properties']), ['a', 'b'])
