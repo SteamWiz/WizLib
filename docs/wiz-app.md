@@ -16,6 +16,13 @@ When creating a class that inherits from WizApp, you need to define these attrib
 | `base` | Base command class, typically defined in command/__init__.py |
 | `handlers` | List of Handler classes used by this app |
 
+Optional attributes, reported by the app protocol's `describe`:
+
+| Attribute | Description |
+|-----------|-------------|
+| `version` | The app's version. If empty (the default), the version of the installed distribution that provides the app's top-level package, if any, or else `''` |
+| `description` | What the app does. If empty (the default), the app class's own docstring, or else `''` |
+
 ## Available Methods
 
 WizApp provides the following methods that you can use without overriding:
@@ -26,7 +33,7 @@ WizApp provides the following methods that you can use without overriding:
 | `start(*args, debug=False)` | Class method to call from a Python entrypoint |
 | `initialize()` | Class method that sets up the app's parser (`parser`), with a subparser per command |
 | `perform(command, inputs=None, confirm=False, stream=None, cli=False, fulfil=None)` | Run a command in two phases and return its outcome (see below) |
-| `run(**vals)` | Perform a command from parsed command line values and print the outcome as the command line does, asking for what the command needs if a person is at the terminal; returns the exit status (0, or 2 if the command needs more and there's no terminal, or no command is given) |
+| `run(**vals)` | Perform a command from parsed command line values and print the outcome as the command line does, asking for what the command needs if a person is at the terminal; returns the exit status (0, or 2 if the command needs more and there's no terminal, or no command is given; only `start()` has protocol mode) |
 | `parse_run(*args)` | For testing, parse just the command part and run |
 | `cleanup()` | Per-run cleanup, called at the end of every `perform()`; override it (see below) |
 
@@ -36,7 +43,7 @@ WizApp provides the following methods that you can use without overriding:
 
 ## No default command
 
-There's no default command: people type the command (`myapp doit`, not `myapp`). Starting an app with no command (or with only app-level options) prints the usage to stderr and exits with status 2. A later release uses "no command" for the app protocol's mode.
+There's no default command: people type the command (`myapp doit`, not `myapp`). Starting an app with no command (or with only app-level options) starts protocol mode (below).
 
 WizLib 4's `default` attribute on the base command, and the `dparser` that parsed it, are gone. Delete the attribute, and update any docs or scripts that run the app without a command. The codemod (`python -m wizlib.migrate`) notes the attribute.
 
@@ -104,13 +111,30 @@ The errors are subclasses of `PerformError`, with the app protocol's error `code
 
 Override `cleanup()` for anything that has to happen after each command, whatever its outcome, such as releasing a lock on storage. `perform()` calls it at the end of every run, once, however many times the command prepared.
 
+## Protocol mode
+
+Started with no command, an app speaks the [app protocol](protocol.md): it reads JSON-RPC 2.0 requests on stdin, one per line, and writes one response per line to stdout, until EOF, then exits with status 0. Other programs use it to run the app's commands without going through the command line.
+
+```sh
+myapp --config ~/work/.myapp.yml
+```
+
+- App-level options (the handlers' options, such as `--config`) are given on the command line and apply to every request in the session.
+- `describe` lists the app (`name`, `version`, `description`), its options, and its commands, with their inputs as JSON Schema, `exclusive`, `confirms` and `interactive`. It's computed with the app's config loaded.
+- `run` performs one command with `perform()`, on a new app instance for each request, so no state carries over and config is re-read for each request. Interactive commands are refused with error `-32004`. The request's `stream` is the command's `app.stream.text`; without it, the text of the `--stream` file if one was given, or else empty. stdin is never read for it.
+- WizLib keeps private copies of stdin and stdout for the protocol, and then points the process's stdin at the null device and its stdout at stderr, so a `print()` in a command (or a subprocess it runs) goes to stderr and can't corrupt the responses.
+- If stdin is a terminal, a one-line hint is written to stderr first, and requests can be typed by hand.
+- If the app can't start (for example its config file can't be read), a message goes to stderr and it exits with status 1 before reading any request.
+
+The loop is `wizlib.protocol.serve(app_cls, vals, stdin, stdout)`; `cli.start()` calls `wizlib.protocol.main()`, which swaps the streams and then calls it. To test an app's protocol surface, use `WizLibTestCase.protocol()` (see [Testing](testing.md#testing-protocol-mode)).
+
 ## Error Handling
 
 WizApp provides built-in error handling through the following mechanisms:
 
 - `AppCancellation`: A special exception that can be raised to cancel the application with an optional message (printed to stderr, exit status 0)
 - Commands that need more: at a terminal, the person is asked (answering no to a confirmation cancels, exit status 0); otherwise the issues are printed to stderr, exit status 2
-- No command: the usage is printed to stderr, exit status 2
+- No command: protocol mode (above); `run()` with no command prints the usage to stderr and returns 2
 - Arguments that don't parse (an unknown command, arguments left over, an unknown option, a bad value): one line to stderr, such as `myapp: error: unrecognized arguments: extra`, exit status 2, and the command doesn't run. This is a usage error, so there's no traceback, even in debug mode. A list positional takes the positionals that are together, so `myapp list a -q x b` leaves `b` over
 - Debug mode: When debug=True is passed to start(), exceptions are re-raised for debugging
 - Standard error output: When debug=False, errors are printed to stderr with appropriate formatting

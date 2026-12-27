@@ -34,31 +34,18 @@ class DummyTest(WizLibTestCase):
         with self.patcherr(), self.patch_ttyin():
             DummyApp.start('dance')
 
-    def test_no_command(self):
-        # No default command: usage on stderr, and a non-zero exit
-        with self.patchout() as o, self.patcherr() as e, \
-                self.assertRaises(SystemExit) as context:
-            DummyApp.start(debug=True)
-        self.assertEqual(2, context.exception.code)
-        o.seek(0)
-        e.seek(0)
-        self.assertEqual('', o.read())
-        text = e.read()
-        self.assertIn('usage: dummy', text)
-        self.assertIn('a command is required', text)
-
-    def test_no_command_only_options(self):
-        with self.patcherr() as e, self.assertRaises(SystemExit) as context:
+    def test_no_command_is_protocol_mode(self):
+        # No command (app-level options at most): protocol mode
+        # (test_protocol.py), whose exit status start() exits with
+        with patch('wizlib.protocol.main', return_value=0) as main:
             DummyApp.start('--config', 'test/dummy/config.yml')
-        self.assertEqual(2, context.exception.code)
-        e.seek(0)
-        self.assertIn('usage: dummy', e.read())
-
-    def test_no_command_doesnt_create_app(self):
-        with self.patcherr(), patch.object(DummyApp, '__init__') as init, \
-                self.assertRaises(SystemExit):
+        app_cls, vals = main.call_args.args
+        self.assertIs(DummyApp, app_cls)
+        self.assertEqual('test/dummy/config.yml', vals['config'])
+        with patch('wizlib.protocol.main', return_value=1), \
+                self.assertRaises(SystemExit) as context:
             DummyApp.start()
-        init.assert_not_called()
+        self.assertEqual(1, context.exception.code)
 
     def test_no_command_run(self):
         DummyApp.initialize()

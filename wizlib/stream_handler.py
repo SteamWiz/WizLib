@@ -16,6 +16,15 @@ class StreamHandler(Handler):
     stream: str = Input(short='s',
                         help='Read input from this file instead of stdin')
 
+    @classmethod
+    def setup(cls, val):
+        """A handler for the --stream option's value (a file, or None for
+        piped stdin), or the handler itself if val is one (protocol mode
+        passes one built with from_text(), so stdin is never read)"""
+        if isinstance(val, StreamHandler):
+            return val
+        return cls(val)
+
     def __init__(self, file=None):
         if file:
             self._text = Path(file).read_text()
@@ -33,7 +42,7 @@ class StreamHandler(Handler):
     @classmethod
     def from_text(cls, text):
         """A handler with the given text, that doesn't touch stdin; used for
-        the stream of a WizApp.perform() request"""
+        the stream of a WizApp.perform() request, and in protocol mode"""
         handler = cls.__new__(cls)
         handler._text = text
         return handler

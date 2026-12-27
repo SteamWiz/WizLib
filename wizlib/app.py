@@ -22,6 +22,13 @@ class WizApp:
     # Name of this app, used in argparse (override)
     name = ''
 
+    # Version and description of this app, as the app protocol's describe
+    # reports them (override). If empty, describe uses the version of the
+    # installed distribution that provides the app's package, and the app
+    # class's own docstring.
+    version = ''
+    description = ''
+
     # Base command class, typically defined in command/__init__.py (override)
     base = None
 
@@ -207,8 +214,8 @@ class WizApp:
         outcome as the CLI does. May be called more than once. With a person
         at the terminal, it asks for what the command needs. Returns the exit
         status: 0, or 2 if the command needs more and there's no terminal
-        (the issues are printed to stderr) or no command is given. Errors
-        are raised (see perform())."""
+        (the issues are printed to stderr) or no command is given (protocol
+        mode is only for start()). Errors are raised (see perform())."""
         from wizlib import cli
         return cli.run(self, vals)
 
