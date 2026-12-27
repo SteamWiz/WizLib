@@ -1,6 +1,13 @@
-import sys
-
-from wizlib.command import WizHelpCommand
+from wizlib.command import CommandCancellation
+from wizlib.inputs import check_inputs
+from wizlib.outcome import Cancelled
+from wizlib.outcome import Failed
+from wizlib.outcome import Incomplete
+from wizlib.outcome import Interactive
+from wizlib.outcome import InvalidParams
+from wizlib.outcome import Needs
+from wizlib.outcome import Ok
+from wizlib.outcome import PerformError
 from wizlib.ui import UI
 
 
@@ -59,28 +66,119 @@ class WizApp:
             handler.app = self
             setattr(self, hcls.name, handler)
 
+    def perform(self, command, inputs=None, confirm=False, stream=None,
+                cli=False):
+        """Run one command in two phases and return its outcome: Ok or
+        Needs, or raise InvalidParams, Incomplete, Failed, Cancelled or
+        Interactive (wizlib/outcome.py).
+
+        command is the command's name (not an alias). inputs is a dict keyed
+        by the inputs' external names. confirm=True confirms a command that
+        asks for confirmation. stream, if given, is the text the command
+        reads as app.stream.text for this run.
+
+        cli=True is for the command line client, which has a person at hand
+        and fulfils needs within the same run: interactive commands may run,
+        and the position rule doesn't apply.
+
+        The declared constraints are checked first; if any fail, prepare()
+        doesn't run, and the outcome is Needs with those issues. Otherwise
+        prepare() runs, and execute() only if it recorded no issues. Messages
+        sent with ui.send() are collected (and still sent). cleanup() runs at
+        the end, whatever the outcome."""
+        ccls = self.base.family_member('name', command) \
+            if isinstance(command, str) else None
+        if not ccls:
+            raise InvalidParams(f"Unknown command: {command}")
+        inputs = {} if inputs is None else inputs
+        if not isinstance(inputs, dict):
+            raise InvalidParams("Inputs must be an object")
+        if ccls.interactive and not cli:
+            raise Interactive(f"{command} needs a person at a terminal")
+        messages = []
+        restore = self._start_run(messages, stream)
+        try:
+            return self._perform(ccls, inputs, confirm, cli, messages)
+        finally:
+            restore()
+            self.cleanup()
+
+    def _perform(self, ccls, inputs, confirm, cli, messages):
+        phase = 'prepare'
+        try:
+            try:
+                attrs, issues = check_inputs(ccls, inputs, self)
+            except KeyError as error:
+                raise InvalidParams(
+                    f"Unknown input for {ccls.name}: {error.args[0]}") \
+                    from None
+            command = ccls(self, **attrs)
+            command.confirmed = bool(confirm)
+            if not issues:
+                command.prepare()
+                # The private list: never a value an input could stand in for
+                issues = list(command._issues)
+            if issues:
+                if command._by_position and not cli:
+                    raise Incomplete(command._by_position, issues, messages)
+                return Needs(issues, messages)
+            phase = 'execute'
+            result = command.execute()
+        except PerformError:
+            raise
+        except (CommandCancellation, AppCancellation) as cancellation:
+            raise Cancelled(str(cancellation), messages) from cancellation
+        except Exception as error:
+            raise Failed(str(error), phase, type(error).__name__,
+                         messages) from error
+        return Ok(None if result is None else str(result),
+                  command.status or None, messages)
+
+    def _start_run(self, messages, stream):
+        """Collect ui.send() messages, and set the stream, for one run.
+        Returns a function that undoes both."""
+        saved = dict(vars(self))
+        if stream is not None:
+            from wizlib.stream_handler import StreamHandler
+            self.stream = StreamHandler.from_text(stream)
+            self.stream.app = self
+        ui = getattr(self, 'ui', None)
+        ui_saved = dict(vars(ui)) if ui is not None else None
+        if ui is not None:
+            send = ui.send
+
+            def recording_send(*args, **kwargs):
+                messages.append(str(args[0] if args else
+                                    kwargs.get('value', '')))
+                return send(*args, **kwargs)
+            ui.send = recording_send
+
+        def restore():
+            if ui is not None:
+                if 'send' in ui_saved:
+                    ui.send = ui_saved['send']
+                else:
+                    del ui.send
+            if 'stream' in saved:
+                self.stream = saved['stream']
+            elif 'stream' in vars(self):
+                del self.stream
+        return restore
+
+    def cleanup(self):
+        """Per-run cleanup, such as releasing a lock on storage. Called at
+        the end of every perform(), whatever the outcome. Override it."""
+        pass
+
     def run(self, **vals):
-        """Perform a command. May be called more than once. Only interested in
-        the command itself and its specific arguments from the values passed
-        in."""
-        if 'help' in vals:
-            ccls = WizHelpCommand
-        else:
-            c = 'command'
-            cname = (vals.pop(c) if c in vals else None) or self.base.default
-            ccls = self.base.family_member('name', cname)
-            if not ccls:
-                raise Exception(f"Unknown command {cname}")
-        command = ccls(self, **vals)
-        result = command.execute()
-        if result:
-            print(result, end='')
-            if sys.stdout.isatty():  # pragma: nocover
-                print()
-        if command.status:
-            print(command.status, file=sys.stderr)
+        """Perform a command from parsed command line values and print its
+        outcome as the CLI does. May be called more than once. Returns the
+        exit status: 0, or 2 if the command needs more (the issues are
+        printed to stderr). Errors are raised (see perform())."""
+        from wizlib import cli
+        return cli.run(self, vals)
 
     def parse_run(self, *args):
-        """For testing, parse just the command part and tun"""
+        """For testing, parse just the command part and run"""
         ns = self.parser.parse_args(args)
-        self.run(**vars(ns))
+        return self.run(**vars(ns))

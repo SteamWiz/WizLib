@@ -9,6 +9,7 @@ from test.dummy.command.math_command import MathCommand
 from wizlib.cli import RED
 from wizlib.config_handler import ConfigHandler
 from wizlib.error import ConfigHandlerError
+from wizlib.outcome import Cancelled
 from wizlib.test_case import WizLibTestCase
 from wizlib.stream_handler import StreamHandler
 
@@ -56,9 +57,20 @@ class DummyTest(WizLibTestCase):
                 self.patcherr(), \
                 self.patch_ttyin("c"):
             a = DummyApp()
-            c = EatCommand(a)
-            c.execute()
-        self.assertEqual('Sad', c.status)
+            with self.assertRaises(Cancelled) as context:
+                a.perform('eat')
+        self.assertEqual('Sad', str(context.exception))
+
+    def test_cancel_command_cli(self):
+        with \
+                self.patchout() as o, \
+                self.patcherr() as e, \
+                self.patch_ttyin("c"):
+            DummyApp.start('eat')
+        o.seek(0)
+        e.seek(0)
+        self.assertEqual('', o.read())
+        self.assertIn('Sad', e.read())
 
     def test_not_debug(self):
         with self.patcherr() as e:
@@ -118,7 +130,8 @@ class DummyTest(WizLibTestCase):
         with self.patch_stream('madly'), self.patch_ttyin(), \
                 self.patcherr() as e:
             c = DanceCommand(a)
-            r = c.execute()
+            c.prepare()
+            c.execute()
         e.seek(0)
         self.assertIn('Dancing madly', e.read())
 

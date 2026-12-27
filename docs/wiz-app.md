@@ -25,8 +25,10 @@ WizApp provides the following methods that you can use without overriding:
 | `main()` | Class method to call from a `__main__` entrypoint |
 | `start(*args, debug=False)` | Class method to call from a Python entrypoint |
 | `initialize()` | Class method that sets up the app's parsers (`parser`, and `dparser` for the default command) |
-| `run(**vals)` | Perform a command with the specified values |
+| `perform(command, inputs=None, confirm=False, stream=None, cli=False)` | Run a command in two phases and return its outcome (see below) |
+| `run(**vals)` | Perform a command from parsed command line values and print the outcome as the command line does; returns the exit status (0, or 2 if the command needs more) |
 | `parse_run(*args)` | For testing, parse just the command part and run |
+| `cleanup()` | Per-run cleanup, called at the end of every `perform()`; override it (see below) |
 
 **Note:** Typically, you don't need to override these methods. They provide the core functionality of the WizApp framework.
 
@@ -58,10 +60,48 @@ if __name__ == '__main__':
     MyApp.main()
 ```
 
+## Performing a Command
+
+`perform()` is the core that the command line, and other programs, use to run a command:
+
+```python
+from wizlib.outcome import Needs
+
+app = MyApp()
+outcome = app.perform('add', {'markup': 'Phone mom'})
+if isinstance(outcome, Needs):
+    print(outcome.issues)
+```
+
+- `command` is the command's name (not an alias).
+- `inputs` is a dict of values keyed by the inputs' external names (`queue`, not `queue_name`).
+- `confirm=True` confirms a command that asks for confirmation.
+- `stream`, if given, is the text the command reads as `app.stream.text` for this run, in place of piped stdin.
+- `cli=True` is for the command line, which has a person at hand: interactive commands may run, and the position rule doesn't apply.
+
+It checks the inputs against the declared constraints, calls the command's `prepare()`, and then `execute()` if nothing is missing (see [Command](command.md#two-phases)). Messages the command sends with `ui.send()` are still sent, and also collected. The outcome is one of these, from `wizlib.outcome`:
+
+| Outcome | Fields | Meaning |
+|---|---|---|
+| `Ok` (returned) | `result`, `status`, `messages` | The command ran. `result` is what `execute()` returned, as text, or `None`; `status` is the command's status, or `None`. |
+| `Needs` (returned) | `issues`, `messages` | The command didn't run and nothing changed. Each issue is a dict with `input`, `problem` (`missing`, `invalid` or `confirm`) and `message`, and optionally `choices`, `default` and `preview`. |
+| `Incomplete` (raised) | `message`, `issues`, `messages` | The command needs more, but selected by position, so the same request isn't safe to resubmit. |
+| `Failed` (raised) | `message`, `phase`, `type`, `messages` | The command raised an exception, in `phase` `'prepare'` or `'execute'`. `type` is the exception's class name, and the exception is the error's `__cause__`. |
+| `Cancelled` (raised) | `message`, `messages` | The command raised `CommandCancellation` or `AppCancellation`. |
+| `Interactive` (raised) | `message`, `messages` | The command is `interactive` and `cli` isn't set. |
+| `InvalidParams` (raised) | `message` | An unknown command or input name, or `inputs` that isn't a dict. |
+
+The errors are subclasses of `PerformError`, with the app protocol's error `code` (see [App protocol](protocol.md)), and `data`. Each outcome and error has `as_dict()`, which gives the protocol's form of it.
+
+### Per-run cleanup
+
+Override `cleanup()` for anything that has to happen after each command, whatever its outcome, such as releasing a lock on storage. `perform()` calls it at the end of every run.
+
 ## Error Handling
 
 WizApp provides built-in error handling through the following mechanisms:
 
-- `AppCancellation`: A special exception that can be raised to cancel the application with an optional message
+- `AppCancellation`: A special exception that can be raised to cancel the application with an optional message (printed to stderr, exit status 0)
+- Commands that need more: the issues are printed to stderr, exit status 2
 - Debug mode: When debug=True is passed to start(), exceptions are re-raised for debugging
 - Standard error output: When debug=False, errors are printed to stderr with appropriate formatting

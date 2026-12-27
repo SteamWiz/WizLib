@@ -17,7 +17,7 @@ This flexibility gives users options for how to provide configuration informatio
 Commands can request values from the configuration using the `get()` method:
 
 ```python
-# In a command's execute() or handle_vals() method
+# In a command's execute() or prepare() method
 value = self.app.config.get('myapp-host')
 ```
 
@@ -162,17 +162,17 @@ The `op://` prefix is the whole mechanism: a value is treated as a reference onl
 Here's how you might use the ConfigHandler in a command:
 
 ```python
-def handle_vals(self):
-    super().handle_vals()
-    
+def prepare(self):
+    super().prepare()
+
     # Get API host from config, with a default if not found
-    if not hasattr(self, 'host'):
+    if not self.provided('host'):
         self.host = self.app.config.get('myapp-host') or 'api.default.com'
-    
-    # Get API token from config, prompt if not found
+
+    # Get API token from config, and report it if not found
     self.token = self.app.config.get('myapp-token')
     if not self.token:
-        self.token = self.app.ui.get_input('Enter API token: ')
+        self.need('token', 'missing', 'API token')
 ```
 
 ## Programmatic Configuration

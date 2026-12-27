@@ -199,3 +199,101 @@ def exclusive(cls):
         if input.group is not None:
             groups.setdefault(input.group, []).append(input.name)
     return [g for g in groups.values() if len(g) > 1]
+
+
+# Checking given values against the declared constraints, before a command's
+# prepare() runs (docs/design/app-protocol.md, section 4)
+
+KINDS = {
+    str: 'text',
+    int: 'an integer',
+    float: 'a number',
+    bool: 'true or false',
+}
+
+
+def check_scalar(type_, value):
+    """Return (ok, value), with an int converted for a float input"""
+    if type_ is bool:
+        return isinstance(value, bool), value
+    if isinstance(value, bool):
+        return False, value
+    if type_ is float and isinstance(value, int):
+        return True, float(value)
+    return isinstance(value, type_), value
+
+
+def check_value(input, value):
+    """Return (problem message or None, converted value)"""
+    type_ = input.type
+    if typing.get_origin(type_) is list:
+        if not isinstance(value, (list, tuple)):
+            return f"{value!r} is not a list", value
+        item_type = typing.get_args(type_)[0]
+        result = []
+        for item in value:
+            ok, item = check_scalar(item_type, item)
+            if not ok:
+                return f"{item!r} is not {KINDS[item_type]}", value
+            result.append(item)
+        return None, result
+    ok, value = check_scalar(type_, value)
+    return (None if ok else f"{value!r} is not {KINDS[type_]}"), value
+
+
+def given(value):
+    """Does a value count as given, for required inputs and exclusive
+    groups? None, False, '' and [] don't."""
+    return value is not None and value is not False and value != '' and \
+        value != []
+
+
+def check_inputs(cls, values, app=None):
+    """Check values, keyed by external name, against the declared inputs of
+    a command class: types, choices (callable ones called with app),
+    required inputs and exclusive groups. Returns (attrs, issues): the values
+    to set, keyed by attribute name (with None left out and ints converted
+    for float inputs), and a list of issues as in the protocol's needs
+    outcome. An unknown name raises KeyError."""
+    declared = {i.name: i for i in inputs(cls).values()}
+    unknown = [n for n in values if n not in declared]
+    if unknown:
+        raise KeyError(', '.join(unknown))
+    attrs = {}
+    issues = []
+    for name, input in declared.items():
+        value = values.get(name)
+        if value is not None:
+            problem, value = check_value(input, value)
+            if problem:
+                issues.append(
+                    {'input': name, 'problem': 'invalid', 'message': problem})
+                continue
+            choices = input_choices(input, app)
+            if choices is not None:
+                items = value if isinstance(value, list) else [value]
+                wrong = [i for i in items if i not in choices]
+                if wrong:
+                    listed = ', '.join(str(c) for c in choices)
+                    issues.append({
+                        'input': name, 'problem': 'invalid',
+                        'message': f"{wrong[0]!r} is not one of {listed}",
+                        'choices': choices})
+                    continue
+            attrs[input.attr] = value
+        if input.required and not given(value):
+            issue = {'input': name, 'problem': 'missing',
+                     'message': input.label or name}
+            choices = input_choices(input, app)
+            if choices is not None:
+                issue['choices'] = choices
+            if input.default is not None:
+                issue['default'] = input.default
+            issues.append(issue)
+    for group in exclusive(cls):
+        present = [n for n in group if given(values.get(n))]
+        for name in present[1:]:
+            issues.append({
+                'input': name, 'problem': 'invalid',
+                'message': f"{name} can't be given with {present[0]}"})
+    return attrs, issues

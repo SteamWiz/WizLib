@@ -27,6 +27,7 @@ import textwrap
 import typing
 
 from wizlib.cli import add_inputs
+from wizlib.command import RESERVED
 from wizlib.command import WizCommand
 from wizlib.handler import Handler
 from wizlib.inputs import NO_INPUT
@@ -340,6 +341,19 @@ class OldAPI:
             del root.add_args
 
 
+class LegacyCommands:
+    """Let command classes that still define 4.x handle_vals() be created
+    while a 4.x app is imported"""
+
+    def __enter__(self):
+        self.saved = WizCommand._allow_legacy
+        WizCommand._allow_legacy = True
+        return self
+
+    def __exit__(self, *args):
+        WizCommand._allow_legacy = self.saved
+
+
 def command_add_args(cls, parser):
     pass
 
@@ -442,6 +456,14 @@ class Migration:
                              f"{spec.attr} = {old!r}")
             if spec.type is bool and spec.default is None:
                 self.flags.append(f"{cls.__name__}.{spec.attr}")
+            if issubclass(cls, WizCommand) and spec.attr in RESERVED:
+                warnings.append((spec.attr, (
+                    f"attribute {spec.attr!r} would hide WizCommand's " +
+                    f"{spec.attr!r}; rename the attribute and keep the " +
+                    f"external name with name={spec.name or spec.attr!r}")))
+        if 'handle_vals' in vars(cls):
+            notes.append("handle_vals() is no longer called; rename it " +
+                         "to prepare() (see docs/command.md, Two Phases)")
         if issubclass(cls, Handler) and 'default' in vars(cls):
             notes.append(f"default = {vars(cls)['default']!r} is no " +
                          "longer used; delete it")
@@ -682,7 +704,8 @@ def load(target):
     module_name, _, attr = target.partition(':')
     if not (module_name and attr):
         raise ValueError(f"Expected module:App, not {target!r}")
-    found = importlib.import_module(module_name)
+    with LegacyCommands():
+        found = importlib.import_module(module_name)
     for part in attr.split('.'):
         found = getattr(found, part)
     return found
@@ -690,8 +713,9 @@ def load(target):
 
 def migrate(app_cls, title=''):
     """The codemod's result for an app class: its commands and handlers"""
-    classes = command_classes(app_cls.base) + \
-        handler_classes(app_cls.handlers)
+    with LegacyCommands():  # The command family is imported here
+        classes = command_classes(app_cls.base) + \
+            handler_classes(app_cls.handlers)
     return Migration(classes, title=title or app_cls.__name__)
 
 

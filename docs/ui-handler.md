@@ -18,10 +18,11 @@ WizLib comes with a default shell-based UI implementation, but the architecture 
 Commands can access the UI through the application instance:
 
 ```python
-# In a command's execute() or handle_vals() method
+# In a command's prepare() or execute() method
 self.app.ui.send("Processing data...")
-user_input = self.app.ui.get_text("Enter filename: ")
 ```
+
+Commands report missing inputs and ask for confirmation with `need()` and `confirm()` in `prepare()` (see [Command](command.md#two-phases)) rather than prompting, so that they can run without a person at a terminal. `WizApp.perform()` collects what a command sends with `send()` as the outcome's `messages`, and still sends it.
 
 ## Key UI Methods
 
@@ -57,38 +58,30 @@ action = self.app.ui.get_option(chooser)
 Here's how you might use the UIHandler in a command:
 
 ```python
+from wizlib.inputs import Input
+from wizlib.ui import Emphasis
+
 from myapp.command import MyAppCommand
-from wizlib.ui import Chooser, Choice, Emphasis
+
 
 class ProcessCommand(MyAppCommand):
+    """Process a file"""
+
     name = 'process'
-    
-    def handle_vals(self):
-        super().handle_vals()
-        
-        # Prompt for missing filename
-        if not self.provided('filename'):
-            self.filename = self.app.ui.get_text("Enter filename: ")
-        
-        # Ask for confirmation
-        if not self.provided('confirm'):
-            chooser = Chooser("Process this file?", "yes", [
-                Choice("yes", "y"),
-                Choice("no", "n")
-            ])
-            self.confirm = self.app.ui.get_option(chooser) == "yes"
-    
+    filename: str = Input(positional=True, required=True, label='Filename')
+
+    def prepare(self):
+        super().prepare()
+        # A missing filename is reported from the declaration; ask for
+        # confirmation instead of prompting
+        self.confirm(f"Process {self.filename}?")
+
     @MyAppCommand.wrap
     def execute(self):
-        if not self.confirm:
-            self.app.ui.send("Operation cancelled", Emphasis.INFO)
-            return
-            
-        # Process the file
         self.app.ui.send(f"Processing {self.filename}...", Emphasis.GENERAL)
-        
+
         # ... processing logic ...
-        
+
         self.app.ui.send("Processing complete!", Emphasis.PRINCIPAL)
         return "Success"
 ```

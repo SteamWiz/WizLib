@@ -30,6 +30,14 @@ class StreamHandler(Handler):
             except OSError:
                 pass
 
+    @classmethod
+    def from_text(cls, text):
+        """A handler with the given text, that doesn't touch stdin; used for
+        the stream of a WizApp.perform() request"""
+        handler = cls.__new__(cls)
+        handler._text = text
+        return handler
+
     @property
     def text(self):
         return self._text

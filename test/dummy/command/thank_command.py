@@ -8,8 +8,8 @@ class ThankCommand(DummyCommand):
 
     name = 'thank'
 
-    def handle_vals(self):
-        super().handle_vals()
+    def prepare(self):
+        super().prepare()
         if not self.provided('fruit'):
             chooser = Chooser('Feeling grateful?', 'yes', [
                 Choice('yes', 'Yy'),

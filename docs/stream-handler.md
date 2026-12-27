@@ -26,7 +26,7 @@ When a WizLib application is initialized with StreamHandler in its `handlers` li
 Commands can access the input data using:
 
 ```python
-# In a command's execute() or handle_vals() method
+# In a command's execute() or prepare() method
 input_data = self.app.stream.text
 ```
 
@@ -44,6 +44,8 @@ myapp process < input.txt
 # Using the --stream option
 myapp --stream input.txt process
 ```
+
+When another program runs a command with `WizApp.perform(..., stream=text)`, the command reads that text as `self.app.stream.text` for the run, and stdin isn't touched (`StreamHandler.from_text(text)`).
 
 ## Example Usage in a Command
 

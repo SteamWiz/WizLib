@@ -12,6 +12,7 @@ from wizlib.command import WizCommand
 from wizlib.handler import Handler
 from wizlib.inputs import Input
 from wizlib.inputs import inputs
+from wizlib.migrate import LegacyCommands
 from wizlib.migrate import Migration
 from wizlib.migrate import Spec
 from wizlib.migrate import load
@@ -414,6 +415,48 @@ class TestMigrateDetails(TestCase):
         spec = Spec.from_input(inputs(Declared)['tags'])
         self.assertEqual(spec.keywords(), {'name': 'tag', 'short': 't',
                                            'label': 'Tags', 'group': 'g'})
+
+    def test_reserved_attribute_warned(self):
+        class ReservedCommand(WizCommand):
+            @classmethod
+            def add_args(cls, parser):
+                parser.add_argument('--confirm', action='store_true')
+                parser.add_argument('--queue', dest='issues')
+        migration = Migration([ReservedCommand])
+        self.assertEqual(migration.warnings, [
+            "ReservedCommand confirm: attribute 'confirm' would hide " +
+            "WizCommand's 'confirm'; rename the attribute and keep the " +
+            "external name with name='confirm'",
+            "ReservedCommand issues: attribute 'issues' would hide " +
+            "WizCommand's 'issues'; rename the attribute and keep the " +
+            "external name with name='queue'"])
+
+    def test_handle_vals_noted(self):
+        with LegacyCommands():
+            class LegacyCommand(WizCommand):
+                @classmethod
+                def add_args(cls, parser):
+                    parser.add_argument('--colour')
+
+                def handle_vals(self):
+                    pass
+        self.assertFalse(WizCommand._allow_legacy)
+        result = by_class(Migration([LegacyCommand]))[LegacyCommand]
+        self.assertIn('rename it to prepare()', ' '.join(result.notes))
+
+    def test_legacy_allowed_while_importing(self):
+        seen = []
+
+        def record(*args):
+            seen.append(WizCommand._allow_legacy)
+            return [] if args[0] is OldCommand else sys.modules[args[0]]
+        with patch('importlib.import_module', side_effect=record):
+            load('test.migrate_app:OldApp')
+        with patch('wizlib.migrate.command_classes', side_effect=record), \
+                patch('wizlib.migrate.Migration'):
+            migrate(OldApp)
+        self.assertEqual([True, True], seen)
+        self.assertFalse(WizCommand._allow_legacy)
 
     def test_spec_from_typing_list(self):
         class Declared(WizCommand):

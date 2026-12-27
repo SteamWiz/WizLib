@@ -25,6 +25,9 @@ import typing
 
 from wizlib.app import AppCancellation
 from wizlib.inputs import inputs
+from wizlib.outcome import Cancelled
+from wizlib.outcome import Failed
+from wizlib.outcome import Needs
 from wizlib.parser import WizParser
 
 
@@ -41,7 +44,10 @@ def main(app_cls):  # pragma: nocover
 
 
 def start(app_cls, *args, debug=False):
-    """Parse the arguments, create the app and run the command"""
+    """Parse the arguments, create the app and run the command. Exits 2 if
+    the command needs more, and 1 on an error (unless debug, which raises
+    the original exception)."""
+    status = 0
     try:
         initialize(app_cls)
         try:
@@ -51,11 +57,13 @@ def start(app_cls, *args, debug=False):
         except ArgumentError:
             ns = app_cls.dparser.parse_args(args)
         app = app_cls(**vars(ns))
-        app.run(**vars(ns))
-    except AppCancellation as cancellation:
+        status = run(app, vars(ns))
+    except (AppCancellation, Cancelled) as cancellation:
         if str(cancellation):
             print(str(cancellation), file=sys.stderr)
     except BaseException as error:
+        if isinstance(error, Failed) and error.__cause__:
+            error = error.__cause__
         if debug:
             raise error
         else:
@@ -63,6 +71,70 @@ def start(app_cls, *args, debug=False):
             print(f"\n{RED}{name}{': ' if str(error) else ''}" +
                   f"{error}{RESET}", file=sys.stderr)
             sys.exit(1)
+    if status:
+        sys.exit(status)
+
+
+def run(app, vals):
+    """Perform the command in parsed values (from the app's parser) with
+    app.perform(), and print the outcome: for Ok, the result to stdout and
+    the status to stderr; for Needs, the issues to stderr. Returns the exit
+    status: 0, or 2 for Needs. Errors are raised."""
+    vals = dict(vals)
+    if 'help' in vals:
+        print(vals['help'], end='')
+        return 0
+    cname = vals.pop('command', None) or app.base.default
+    ccls = command_class(app.base, cname)
+    if not ccls:
+        raise Exception(f"Unknown command {cname}")
+    outcome = app.perform(ccls.name, command_inputs(ccls, vals), cli=True)
+    if isinstance(outcome, Needs):
+        for issue in outcome.issues:
+            print(issue_text(issue), file=sys.stderr)
+        return 2
+    if outcome.result:
+        print(outcome.result, end='')
+        if sys.stdout.isatty():  # pragma: nocover
+            print()
+    if outcome.status:
+        print(outcome.status, file=sys.stderr)
+    return 0
+
+
+def command_class(base, cname):
+    """The command class with this name or alias (key), or None"""
+    return base.family_member('name', cname) or \
+        next((c for c in base.family_members('name')
+              if c.get_member_attr('key') == cname), None)
+
+
+def command_inputs(ccls, vals):
+    """The parsed values of the command's inputs, keyed by external name,
+    leaving out those not given: None, [], or the input's default (argparse
+    fills it in) unless the input is required"""
+    result = {}
+    for input in inputs(ccls).values():
+        value = vals.get(input.attr)
+        if value is None or value == [] or \
+                (value == input.default and not input.required):
+            continue
+        result[input.name] = value
+    return result
+
+
+def issue_text(issue):
+    """One issue of a Needs outcome, as text for stderr"""
+    if issue['problem'] == 'confirm':
+        text = f"confirm: {issue['message']}"
+        if issue.get('preview'):
+            text += '\n' + '\n'.join(
+                '  ' + line for line in issue['preview'].splitlines())
+        return text
+    text = f"{issue['problem']} {issue['input']}: {issue['message']}"
+    if issue.get('choices'):
+        text += f" (choices: {', '.join(str(c) for c in issue['choices'])})"
+    return text
 
 
 def initialize(app_cls):
