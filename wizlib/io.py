@@ -16,6 +16,12 @@ TTY_OK = True
 # ISATTY = all(s.isatty() for s in (sys.stdin, sys.stdout, sys.stderr))
 
 
+def isatty():
+    """Is a person at the terminal (stdin a terminal, and tty input OK)? The
+    CLI asks for what a command needs only then. Patch this for testing."""
+    return TTY_OK and sys.stdin.isatty()
+
+
 # def isatty():
 #     return ISATTY
 

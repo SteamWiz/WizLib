@@ -1,30 +1,26 @@
-
 from test.dummy.command import DummyCommand
 from wizlib.app import AppCancellation
 from wizlib.command import CommandCancellation
-from wizlib.ui import Choice, Chooser
+from wizlib.inputs import Input
 
 
 class EatCommand(DummyCommand):
-    """Eat a fruit, chosen from a list"""
+    """Eat a fruit, chosen from a list
+
+    Eating nothing cancels the command, and everything cancels the app."""
 
     name = 'eat'
+    fruit: str = Input(positional=True, required=True, label='Fruit',
+                       choices=['apples', 'bananas', 'nothing',
+                                'everything'],
+                       help='The fruit to eat')
 
     def prepare(self):
         super().prepare()
-        if not self.provided('fruit'):
-            chooser = Chooser('Pick one', None, [
-                Choice('apples', 'a'),
-                Choice('bananas', 'b'),
-                Choice('cancel command', 'c'),
-                Choice('Cancel app', 'C')
-            ])
-            choice = self.app.ui.get_option(chooser)
-            if choice == 'cancel command':
-                raise CommandCancellation('Sad')
-            elif choice == 'Cancel app':
-                raise AppCancellation('Disappointed')
-            self.fruit = choice
+        if self.fruit == 'nothing':
+            raise CommandCancellation('Sad')
+        elif self.fruit == 'everything':
+            raise AppCancellation('Disappointed')
 
     @DummyCommand.wrap
     def execute(self):

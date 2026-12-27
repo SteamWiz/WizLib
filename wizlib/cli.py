@@ -15,20 +15,32 @@
 #     group=           a mutually exclusive group
 #
 # A command's docstring is its description in `<app> <command> --help`, and
-# its first paragraph is its summary in `<app> --help`.
+# its first paragraph is its summary in `<app> --help`. A command with
+# confirms = True also gets --yes/-y.
+#
+# run() calls WizApp.perform(). If the command needs more and a person is at
+# the terminal (stdin is a terminal), ask() asks for each issue through the
+# app's UI, and the same command prepares again, in the same run; without a
+# terminal, the issues go to stderr and the exit status is 2. Only the CLI
+# calls the UI's get_text() and get_option(); commands only call send().
 
-from argparse import ArgumentError
 import inspect
 import os
+import shlex
 import sys
 import typing
 
 from wizlib.app import AppCancellation
+from wizlib.command import CommandCancellation
 from wizlib.inputs import inputs
 from wizlib.outcome import Cancelled
 from wizlib.outcome import Failed
 from wizlib.outcome import Needs
 from wizlib.parser import WizParser
+from wizlib.ui import Choice
+from wizlib.ui import Chooser
+from wizlib.ui import Emphasis
+import wizlib.io
 
 
 RED = '\033[91m'
@@ -36,6 +48,9 @@ RESET = '\033[0m'
 
 TRUE_WORDS = {'true', 'yes', 'y', '1', 'on'}
 FALSE_WORDS = {'false', 'no', 'n', '0', 'off'}
+
+# Where the parsed --yes goes (an input can't have this attribute)
+YES = '_yes'
 
 
 def main(app_cls):  # pragma: nocover
@@ -45,19 +60,17 @@ def main(app_cls):  # pragma: nocover
 
 def start(app_cls, *args, debug=False):
     """Parse the arguments, create the app and run the command. Exits 2 if
-    the command needs more, and 1 on an error (unless debug, which raises
-    the original exception)."""
+    the command needs more (or no command is given), and 1 on an error
+    (unless debug, which raises the original exception)."""
     status = 0
     try:
         initialize(app_cls)
-        try:
-            ns = app_cls.parser.parse_args(args)
-            if (ns.command is None) and (not hasattr(ns, 'help')):
-                ns = app_cls.dparser.parse_args(args)
-        except ArgumentError:
-            ns = app_cls.dparser.parse_args(args)
-        app = app_cls(**vars(ns))
-        status = run(app, vars(ns))
+        ns = app_cls.parser.parse_args(args)
+        if ns.command is None and not hasattr(ns, 'help'):
+            status = no_command(app_cls.parser)
+        else:
+            app = app_cls(**vars(ns))
+            status = run(app, vars(ns))
     except (AppCancellation, Cancelled) as cancellation:
         if str(cancellation):
             print(str(cancellation), file=sys.stderr)
@@ -75,20 +88,37 @@ def start(app_cls, *args, debug=False):
         sys.exit(status)
 
 
+def no_command(parser):
+    """No command was given: print the usage to stderr and return 2. (Later,
+    protocol mode.)"""
+    print(parser.format_usage(), end='', file=sys.stderr)
+    print(f"{parser.prog}: a command is required; see {parser.prog} --help",
+          file=sys.stderr)
+    return 2
+
+
 def run(app, vals):
     """Perform the command in parsed values (from the app's parser) with
     app.perform(), and print the outcome: for Ok, the result to stdout and
-    the status to stderr; for Needs, the issues to stderr. Returns the exit
-    status: 0, or 2 for Needs. Errors are raised."""
+    the status to stderr. For Needs, with a person at the terminal, ask for
+    the issues and carry on (see ask()); without one, print the issues to
+    stderr. Returns the exit status: 0, or 2 for Needs or no command. Errors
+    are raised."""
     vals = dict(vals)
     if 'help' in vals:
         print(vals['help'], end='')
         return 0
-    cname = vals.pop('command', None) or app.base.default
+    cname = vals.pop('command', None)
+    if not cname:
+        return no_command(app.parser)
     ccls = command_class(app.base, cname)
     if not ccls:
         raise Exception(f"Unknown command {cname}")
-    outcome = app.perform(ccls.name, command_inputs(ccls, vals), cli=True)
+    yes = bool(vals.pop(YES, False))
+    fulfil = (lambda issues: ask(app, ccls, issues)) \
+        if wizlib.io.isatty() else None
+    outcome = app.perform(ccls.name, command_inputs(ccls, vals),
+                          confirm=yes, cli=True, fulfil=fulfil)
     if isinstance(outcome, Needs):
         for issue in outcome.issues:
             print(issue_text(issue), file=sys.stderr)
@@ -100,6 +130,69 @@ def run(app, vals):
     if outcome.status:
         print(outcome.status, file=sys.stderr)
     return 0
+
+
+def ask(app, ccls, issues):
+    """Ask the person at the terminal for the issues of a Needs outcome,
+    through app.ui; the fulfil function of WizApp.perform(). Inputs that are
+    missing or invalid come first, with get_text() (an invalid one shows
+    what's wrong first). Once there are none, each confirmation shows its
+    preview and asks with get_option(); 'no' cancels the command. Returns
+    (inputs, confirmed), or None if an issue isn't about a declared input
+    and can't be asked for."""
+    declared = {i.name: i for i in inputs(ccls).values()}
+    asked = [i for i in issues if i['problem'] != 'confirm']
+    if any(i['input'] not in declared for i in asked):
+        return None
+    if asked:
+        answers = {}
+        for issue in asked:
+            input = declared[issue['input']]
+            if input.name in answers:
+                continue
+            if issue['problem'] == 'invalid':
+                app.ui.send(issue['message'], Emphasis.ERROR)
+                label = input.label or input.name
+            else:
+                label = issue['message']
+            choices = [str(c) for c in issue.get('choices') or []]
+            default = issue.get('default')
+            text = app.ui.get_text(f"{label}: ", choices,
+                                   '' if default is None else str(default))
+            if text:
+                answers[input.name] = convert(input, text)
+        return answers, False
+    for issue in issues:
+        if issue.get('preview'):
+            app.ui.send(issue['preview'])
+        chooser = Chooser(issue['message'], 'yes',
+                          [Choice('yes', 'Yy'), Choice('no', 'Nn')])
+        if app.ui.get_option(chooser) != 'yes':
+            raise CommandCancellation('Cancelled')
+    return {}, True
+
+
+def convert(input, text):
+    """Text typed for an input, as a value of the input's type. A list is
+    split like a shell line. What doesn't convert is left as text, so that
+    the check reports it."""
+    type_ = input.type
+    is_list = typing.get_origin(type_) is list
+    item = typing.get_args(type_)[0] if is_list else type_
+    if is_list:
+        try:
+            parts = shlex.split(text)
+        except ValueError:
+            parts = text.split()
+    else:
+        parts = [text]
+    values = []
+    for part in parts:
+        try:
+            values.append(boolean(part) if item is bool else item(part))
+        except ValueError:
+            values.append(part)
+    return values if is_list else values[0]
 
 
 def command_class(base, cname):
@@ -138,14 +231,10 @@ def issue_text(issue):
 
 
 def initialize(app_cls):
-    """Set up the app class's parser (with a subparser per command) and the
-    parser for its default command (dparser)"""
+    """Set up the app class's parser, with a subparser per command"""
     base = app_cls.base
     app_cls.parser = WizParser(prog=app_cls.name)
     subparsers = app_cls.parser.add_subparsers(dest='command')
-    app_cls.dparser = WizParser(prog=f"{app_cls.name} {base.default}",
-                                description=description(
-                                    base.family_member('name', base.default)))
     for command in base.family_members('name'):
         key = command.get_member_attr('key')
         aliases = [key] if key else []
@@ -153,14 +242,23 @@ def initialize(app_cls):
         subparser = subparsers.add_parser(
             command.name, aliases=aliases, description=doc,
             help=summary(doc))
-        if command.name == base.default:
-            add_inputs(app_cls.dparser, command)
         add_inputs(subparser, command)
+        if command.confirms:
+            add_yes(subparser, command)
     for handler in app_cls.handlers:
         add_inputs(app_cls.parser, handler)
-        # Throws ArgumentError if the default command includes an optional
-        # argument that overlaps with one of the handlers
-        add_inputs(app_cls.dparser, handler)
+
+
+def add_yes(parser, command):
+    """Render --yes/-y, for a command that confirms. An input of the command
+    named yes, or with the short option y, raises TypeError."""
+    for input in inputs(command).values():
+        if input.name == 'yes' or input.short == 'y' or input.attr == YES:
+            raise TypeError(
+                f"Input {input!r} clashes with --yes/-y, which WizLib adds " +
+                f"to {command.__name__} because it confirms")
+    parser.add_argument('--yes', '-y', action='store_true', dest=YES,
+                        help='Confirm without asking')
 
 
 def description(cls):

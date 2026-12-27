@@ -84,18 +84,43 @@ class TestShellUI(WizLibTestCase):
             self.assertIsNot(u._wrapper, first_wrapper)
             self.assertEqual(u._wrapper.width, 30)
 
-    def test_get_option(self):
+    def test_get_text(self):
+        # At a terminal, the CLI asks for a missing input with get_text()
+        with \
+                self.patchout() as o, \
+                self.patcherr() as e, \
+                self.patch_terminal(), \
+                self.patch_ttyin('apples\n'):
+            DummyApp.start('eat')
+        o.seek(0)
+        e.seek(0)
+        self.assertEqual('Yummy apples', o.read())
+        self.assertIn('Fruit: ', e.read())
+
+    def test_get_text_tab_completion(self):
         with \
                 self.patchout() as o, \
                 self.patcherr(), \
-                self.patch_ttyin('a'):
+                self.patch_terminal(), \
+                self.patch_ttyin('b\t\n'):
             DummyApp.start('eat')
         o.seek(0)
-        self.assertEqual('Yummy apples', o.read())
+        self.assertEqual('Yummy bananas', o.read())
+
+    def test_get_option(self):
+        with \
+                self.patchout() as o, \
+                self.patcherr() as e, \
+                self.patch_terminal(), \
+                self.patch_ttyin('xy'):
+            DummyApp.start('thank')
+        o.seek(0)
+        e.seek(0)
+        self.assertEqual('You said yes', o.read())
+        self.assertIn('Feeling grateful? [yes] (n)o: ', e.read())
 
     def test_missing_input_exits_2(self):
-        # Prompting for needs at a terminal comes with the CLI client story;
-        # for now the issue is printed to stderr
+        # Without a terminal, the issue is printed to stderr
         with \
                 self.patchout() as o, \
                 self.patcherr() as e, \
@@ -110,6 +135,8 @@ class TestShellUI(WizLibTestCase):
     def test_default_option_key(self):
         with \
                 self.patchout() as o, \
+                self.patcherr(), \
+                self.patch_terminal(), \
                 self.patch_ttyin("\n"):
             DummyApp.start('thank')
         o.seek(0)

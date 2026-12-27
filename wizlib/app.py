@@ -67,7 +67,7 @@ class WizApp:
             setattr(self, hcls.name, handler)
 
     def perform(self, command, inputs=None, confirm=False, stream=None,
-                cli=False):
+                cli=False, fulfil=None):
         """Run one command in two phases and return its outcome: Ok or
         Needs, or raise InvalidParams, Incomplete, Failed, Cancelled or
         Interactive (wizlib/outcome.py).
@@ -85,7 +85,15 @@ class WizApp:
         doesn't run, and the outcome is Needs with those issues. Otherwise
         prepare() runs, and execute() only if it recorded no issues. Messages
         sent with ui.send() are collected (and still sent). cleanup() runs at
-        the end, whatever the outcome."""
+        the end, whatever the outcome.
+
+        fulfil, if given, is called with the issues instead of returning
+        Needs (the CLI asks a person for them). It returns (inputs, confirm):
+        more inputs, keyed by external name, that replace the ones given,
+        and whether the person confirmed; or None if it can't fulfil them,
+        and the outcome is Needs. The inputs are checked again, set on the
+        same command, and prepare() runs again, until there are no issues.
+        Messages sent from fulfil aren't collected."""
         ccls = self.base.family_member('name', command) \
             if isinstance(command, str) else None
         if not ccls:
@@ -98,30 +106,46 @@ class WizApp:
         messages = []
         restore = self._start_run(messages, stream)
         try:
-            return self._perform(ccls, inputs, confirm, cli, messages)
+            return self._perform(ccls, inputs, confirm, cli, messages,
+                                 fulfil)
         finally:
             restore()
             self.cleanup()
 
-    def _perform(self, ccls, inputs, confirm, cli, messages):
+    def _perform(self, ccls, inputs, confirm, cli, messages, fulfil=None):
         phase = 'prepare'
         try:
-            try:
-                attrs, issues = check_inputs(ccls, inputs, self)
-            except KeyError as error:
-                raise InvalidParams(
-                    f"Unknown input for {ccls.name}: {error.args[0]}") \
-                    from None
+            attrs, issues = self._check(ccls, inputs)
             command = ccls(self, **attrs)
             command.confirmed = bool(confirm)
-            if not issues:
-                command.prepare()
-                # The private list: never a value an input could stand in for
-                issues = list(command._issues)
-            if issues:
-                if command._by_position and not cli:
-                    raise Incomplete(command._by_position, issues, messages)
-                return Needs(issues, messages)
+            while True:
+                if not issues:
+                    command._issues = []
+                    command._by_position = None
+                    command.prepare()
+                    # The private list: never a value an input could stand
+                    # in for
+                    issues = list(command._issues)
+                if not issues:
+                    break
+                answers = None
+                if fulfil is not None:
+                    count = len(messages)
+                    try:
+                        answers = fulfil(issues)
+                    finally:
+                        del messages[count:]
+                if answers is None:
+                    if command._by_position and not cli:
+                        raise Incomplete(command._by_position, issues,
+                                         messages)
+                    return Needs(issues, messages)
+                more, confirmed = answers
+                inputs = {**inputs, **more}
+                attrs, issues = self._check(ccls, inputs)
+                for attr, value in attrs.items():
+                    setattr(command, attr, value)
+                command.confirmed = command.confirmed or bool(confirmed)
             phase = 'execute'
             result = command.execute()
         except PerformError:
@@ -133,6 +157,14 @@ class WizApp:
                          messages) from error
         return Ok(None if result is None else str(result),
                   command.status or None, messages)
+
+    def _check(self, ccls, inputs):
+        """check_inputs(), with an unknown input as InvalidParams"""
+        try:
+            return check_inputs(ccls, inputs, self)
+        except KeyError as error:
+            raise InvalidParams(
+                f"Unknown input for {ccls.name}: {error.args[0]}") from None
 
     def _start_run(self, messages, stream):
         """Collect ui.send() messages, and set the stream, for one run.
@@ -172,9 +204,11 @@ class WizApp:
 
     def run(self, **vals):
         """Perform a command from parsed command line values and print its
-        outcome as the CLI does. May be called more than once. Returns the
-        exit status: 0, or 2 if the command needs more (the issues are
-        printed to stderr). Errors are raised (see perform())."""
+        outcome as the CLI does. May be called more than once. With a person
+        at the terminal, it asks for what the command needs. Returns the exit
+        status: 0, or 2 if the command needs more and there's no terminal
+        (the issues are printed to stderr) or no command is given. Errors
+        are raised (see perform())."""
         from wizlib import cli
         return cli.run(self, vals)
 

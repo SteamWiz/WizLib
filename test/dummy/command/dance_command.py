@@ -17,6 +17,3 @@ class DanceCommand(DummyCommand):
     @DummyCommand.wrap
     def execute(self):
         self.app.ui.send(f"Dancing {self.style}")
-        new = self.app.ui.get_text('Next dance? ')
-        if new:
-            self.app.ui.send(f'Dancing {new}')

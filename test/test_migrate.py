@@ -228,6 +228,11 @@ class TestMigrateApp(TestCase):
         self.assertIn("dry_run: bool = Input(name='dry-run')", source)
         self.assertIn("top: bool = Input(True)", source)
 
+    def test_default_command_noted(self):
+        notes = '\n'.join(self.results[OldCommand].notes)
+        self.assertIn("default = 'show' is no longer used", notes)
+        self.assertIn('no default command', notes)
+
     def test_handlers(self):
         self.assertEqual(self.source(MoodHandler),
                          "    mood: str = Input('calm', short='m')")

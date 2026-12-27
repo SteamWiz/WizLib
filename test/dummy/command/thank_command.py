@@ -1,22 +1,16 @@
-
 from test.dummy.command import DummyCommand
-from wizlib.ui import Choice, Chooser
 
 
 class ThankCommand(DummyCommand):
-    """Say thanks, or not"""
+    """Say thanks, after confirming"""
 
     name = 'thank'
+    confirms = True
 
     def prepare(self):
         super().prepare()
-        if not self.provided('fruit'):
-            chooser = Chooser('Feeling grateful?', 'yes', [
-                Choice('yes', 'Yy'),
-                Choice('no', 'Nn')
-            ])
-            self.choice = self.app.ui.get_option(chooser)
+        self.confirm('Feeling grateful?')
 
     @DummyCommand.wrap
     def execute(self):
-        return f"You said {self.choice}"
+        return "You said yes"

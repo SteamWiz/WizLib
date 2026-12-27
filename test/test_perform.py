@@ -306,17 +306,15 @@ class TestErrors(PerformTestCase):
         self.assertEqual('KeyError', context.exception.type)
 
     def test_cancelled_command(self):
-        with self.patch_ttyin('c'):
-            with self.assertRaises(Cancelled) as context:
-                self.perform('eat')
+        with self.assertRaises(Cancelled) as context:
+            self.perform('eat', {'fruit': 'nothing'})
         self.assertEqual(-32003, context.exception.code)
         self.assertEqual('Sad', context.exception.message)
         assert_valid(self, 'error-cancelled.json', context.exception.data)
 
     def test_cancelled_app(self):
-        with self.patch_ttyin('C'):
-            with self.assertRaises(Cancelled) as context:
-                self.perform('eat')
+        with self.assertRaises(Cancelled) as context:
+            self.perform('eat', {'fruit': 'everything'})
         self.assertEqual('Disappointed', context.exception.message)
 
     def test_interactive(self):
@@ -361,6 +359,7 @@ class TestErrors(PerformTestCase):
 class TestCommandMethods(WizLibTestCase):
 
     class Command(WizCommand):
+        confirms = True
         queue_name: str = Input(name='queue')
 
     def test_need_maps_attr_to_name(self):
@@ -390,13 +389,25 @@ class TestCommandMethods(WizLibTestCase):
         self.assertTrue(command.confirm('Sure?', preview='x'))
         self.assertEqual([], command.issues)
 
+    def test_confirm_needs_confirms(self):
+        class Command(WizCommand):
+            pass
+        with self.assertRaisesRegex(TypeError, 'confirms = True'):
+            Command().confirm('Sure?')
+
+    def test_confirms_inherited(self):
+        class Subclass(PaintCommand):
+            pass
+        self.assertTrue(Subclass.confirms)
+        self.assertFalse(SingCommand.confirms)
+
 
 class TestReservedNames(WizLibTestCase):
 
     def test_input_hiding_member(self):
         for attr in ['issues', 'confirm', 'confirmed', 'need', 'prepare',
                      'by_position', 'execute', 'provided', 'app', 'status',
-                     'interactive', 'name']:
+                     'interactive', 'confirms', 'name']:
             with self.subTest(attr), \
                     self.assertRaisesRegex(TypeError, f"hides.*'{attr}'"):
                 type('Command', (WizCommand,),
@@ -409,6 +420,7 @@ class TestReservedNames(WizLibTestCase):
 
     def test_external_name_allowed(self):
         class Command(WizCommand):
+            confirms = True
             issue_list: list[str] = Input(name='issues')
             confirm_text: str = Input(name='confirm')
         attrs, issues = check_inputs(Command, {'issues': ['a']})

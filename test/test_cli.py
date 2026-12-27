@@ -333,18 +333,13 @@ class TestApp(WizLibTestCase):
         self.assertFalse(hasattr(WizCommand, 'add_args'))
         self.assertFalse(hasattr(Handler, 'add_args'))
 
-    def test_default_command_parser(self):
-        vals = vars(DummyApp.dparser.parse_args(['slowly']))
-        self.assertEqual('slowly', vals['speed'])
-
     def test_required_labelled_given(self):
         with self.patchout() as o:
             DummyApp.start('talk', 'weather', debug=True)
         o.seek(0)
         self.assertIn('You said "weather"', o.read())
 
-    def test_default_command_with_input(self):
-        with self.patchout() as o:
+    def test_unknown_command_not_a_default_input(self):
+        # Without a default command, 'slowly' isn't the drive command's speed
+        with self.assertRaises(ArgumentError):
             DummyApp.start('slowly', debug=True)
-        o.seek(0)
-        self.assertIn('Stuck slowly', o.read())
