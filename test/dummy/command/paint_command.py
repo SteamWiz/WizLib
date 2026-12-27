@@ -6,6 +6,7 @@ class PaintCommand(DummyCommand):
     """Paint the wall a colour, after confirming"""
 
     name = 'paint'
+    confirms = True
     colour: str = Input(positional=True, required=True, label='Colour',
                         choices=['red', 'green', 'blue'],
                         help='Colour to paint the wall')

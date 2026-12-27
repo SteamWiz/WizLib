@@ -4,7 +4,7 @@ from wizlib.inputs import Input
 
 
 class DriveCommand(DummyCommand):
-    """Drive the vehicle from the config (the default command)"""
+    """Drive the vehicle from the config"""
 
     name = 'drive'
     speed: str = Input('fast', positional=True, help='How fast to drive')

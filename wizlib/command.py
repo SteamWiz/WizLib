@@ -20,7 +20,7 @@ class CommandCancellation(BaseException):
 # read by WizLib from a command class. Members defined on WizCommand and its
 # bases are added below the class.
 RESERVED = {'app', 'confirmed', '_issues', '_by_position', 'name', 'key',
-            'default', 'aliases'}
+            'aliases'}
 
 
 class WizCommand(ClassFamily, SuperWrapper):
@@ -32,6 +32,10 @@ class WizCommand(ClassFamily, SuperWrapper):
     # True if the command needs a person at a terminal (an editor, a
     # viewer). It runs on the CLI, and is refused elsewhere. Inherited.
     interactive = False
+
+    # True if the command may ask for confirmation with confirm(). The CLI
+    # renders --yes/-y for it. Inherited.
+    confirms = False
 
     # Set while the codemod (wizlib/migrate.py) imports a 4.x app, whose
     # commands may still define handle_vals()
@@ -93,7 +97,12 @@ class WizCommand(ClassFamily, SuperWrapper):
     def confirm(self, message, preview=None):
         """Ask for confirmation, unless the request confirmed. preview shows
         what would happen: text, or a list of lines. Returns whether the
-        request confirmed."""
+        request confirmed. Only a command with confirms = True may call it
+        (TypeError otherwise), so that --yes is offered where it's needed."""
+        if not type(self).confirms:
+            raise TypeError(
+                f"{type(self).__name__} calls confirm() but doesn't " +
+                "declare confirms = True")
         if not self.confirmed:
             issue = {'input': None, 'problem': 'confirm', 'message': message}
             if preview is not None:

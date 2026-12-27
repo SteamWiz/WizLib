@@ -70,7 +70,7 @@ options:
 
 - **Types**: the annotation gives the type: `str`, `int`, `float`, `bool`, or `list[...]` of one of those. An input without an annotation, or with another type, raises `TypeError`.
 - **Names**: the attribute is what the command's code uses (`self.queue_name`). `name=` is the external name every interface shows: `--queue` on the command line, `queue` in the schema. It defaults to the attribute name.
-- **Reserved attributes**: an input's attribute can't be the name of a `WizCommand` member, such as `issues`, `confirm`, `confirmed`, `need`, `prepare`, `by_position`, `execute`, `provided`, `app`, `status`, `interactive` or `name`; the class raises `TypeError`. Pick another attribute and keep the external name with `name=`, as in `issue_list: list[str] = Input(name='issues')`.
+- **Reserved attributes**: an input's attribute can't be the name of a `WizCommand` member, such as `issues`, `confirm`, `confirmed`, `need`, `prepare`, `by_position`, `execute`, `provided`, `app`, `status`, `interactive`, `confirms` or `name`; the class raises `TypeError`. Pick another attribute and keep the external name with `name=`, as in `issue_list: list[str] = Input(name='issues')`.
 - **Inheritance**: inputs are inherited. A subclass redeclares an input to change it and assigns `NO_INPUT` to drop one.
 - **Values**: `Input` is a non-data descriptor, so `self.markup` reads the value given, or else the default. Assigning `self.markup = ...` (for example in `prepare`) sets the value.
 - **Meaning shared by every interface**: `help`, `default`, `choices` (a list, or a callable that takes the app, for choices known only at run time), `required`, `label` (the short text used when asking a person for it) and `group` (inputs of the same group are mutually exclusive).
@@ -118,7 +118,7 @@ A command runs in two phases:
 1. **`prepare()`** checks and completes the inputs: it computes defaults, resolves selections, validates, and reports what's missing or wrong. It **has no lasting side effects**: it may read storage and change things in memory, but it saves nothing.
 2. **`execute()`** does the work and returns the result.
 
-`WizApp.perform()` (see [WizApp](wiz-app.md)) runs them. First it checks the given values against the declared constraints: required inputs, types, choices and exclusive groups (`group=`). Then it calls `prepare()`, and then `execute()`, but only if no issues were found. A command doesn't prompt; it records *issues*, and the caller decides what to do with them (another program resubmits with more inputs; the command line prints them for now).
+`WizApp.perform()` (see [WizApp](wiz-app.md)) runs them. First it checks the given values against the declared constraints: required inputs, types, choices and exclusive groups (`group=`). Then it calls `prepare()`, and then `execute()`, but only if no issues were found. A command doesn't prompt; it records *issues*, and the caller decides what to do with them (another program resubmits with more inputs; the command line asks the person at the terminal, see [On the command line](#on-the-command-line)).
 
 If the declared constraints fail, `prepare()` doesn't run (so it can rely on the values being of the declared types and choices), and the outcome lists the constraint issues. Otherwise every issue `prepare()` records is returned together.
 
@@ -149,7 +149,35 @@ The declared constraints produce the same issues: a missing required input is `m
 
 ### `confirm(message, preview=None)`
 
-Asks for confirmation, unless the request confirmed (`perform(..., confirm=True)`). It records a `confirm` issue with the question in `message` and, optionally, a `preview` of what would happen: text, or a list of lines. It returns whether the request confirmed. Since whether a confirmation is needed often depends on what was selected, call it at the end of `prepare()`.
+Asks for confirmation, unless the request confirmed (`perform(..., confirm=True)`, or `--yes` on the command line). It records a `confirm` issue with the question in `message` and, optionally, a `preview` of what would happen: text, or a list of lines. It returns whether the request confirmed. Since whether a confirmation is needed often depends on what was selected, call it at the end of `prepare()`.
+
+Only a command that declares `confirms = True` may call `confirm()`; otherwise it raises `TypeError`. See [`confirms`](#confirms).
+
+### `confirms`
+
+A class attribute, default `False`, inherited by subclasses. Set `confirms = True` on a command that may ask for confirmation with `confirm()`. The command line then offers `--yes`/`-y` on it (and only on such commands), which confirms without asking:
+
+```python
+class DeleteCommand(MyAppCommand):
+    """Delete an item"""
+
+    name = 'delete'
+    confirms = True
+    item: str = Input(positional=True, required=True, label='Item')
+
+    def prepare(self):
+        super().prepare()
+        self.confirm(f"Delete {self.item}?")
+```
+
+```
+$ myapp delete --help
+usage: myapp delete [--help] [--yes] [item]
+...
+  --yes, -y   Confirm without asking
+```
+
+An input of a confirming command can't be named `yes` or have the short option `y`: building the parser raises `TypeError`.
 
 ### `by_position(message=None)`
 
@@ -163,16 +191,34 @@ A class attribute, default `False`, inherited by subclasses. Set `interactive = 
 
 ### On the command line
 
-The command line calls `perform()`. If the outcome is `Needs`, it prints the issues to stderr and exits with status 2, for example:
+The command line calls `perform()`, with `confirm=True` if `--yes` was given. If the outcome is `Needs`, what happens depends on whether a person is at the terminal (stdin is a terminal).
+
+**At a terminal**, the command line asks for each issue through the app's UI, and keeps going, in the same run, on the same command and app:
+
+- For `missing` and `invalid` inputs, it asks with the UI's `get_text()`, using the issue's message (the label) or, for an invalid input, the input's label or name as the prompt, after showing what's wrong. The issue's `choices` are offered for completion and its `default` is filled in. The answer is converted to the input's type (a list is split like a shell line); a blank answer leaves it as it was, and an answer that's still wrong is asked for again.
+- Once the inputs are right, for each `confirm` issue it shows the preview (with `send()`) and asks the question with a yes/no chooser (`get_option()`, yes by default). Answering no cancels the command: it prints "Cancelled" to stderr and exits with status 0, as any cancellation does.
+
+The answers are checked against the declared constraints, set on the same command, and its `prepare()` runs again; this repeats until there are no issues, and then `execute()` runs. An issue the command line can't ask for (one about something that isn't a declared input) ends the run as below. So people keep the prompts they're used to, including for selections by position:
 
 ```
 $ myapp paint red -n 0
+At least one coat
+coats: 2
+2 coat(s) of red
+Paint the wall red? [yes] (n)o: y
+The wall is red
+```
+
+**Without a terminal** (in a script or a pipeline), it prints the issues to stderr and exits with status 2, for example:
+
+```
+$ myapp paint red -n 0 < /dev/null
 invalid coats: At least one coat
 confirm: Paint the wall red?
   0 coat(s) of red
 ```
 
-Prompting for them at a terminal comes in a later release.
+Commands only ever call `ui.send()`; asking is the command line's job.
 
 ## The `execute` Method
 
@@ -237,6 +283,7 @@ class ProcessCommand(MyAppCommand):
     Converts the file to the chosen format and prints the result."""
 
     name = 'process'
+    confirms = True
     filename: str = Input(positional=True, required=True, label='Filename',
                           help='File to process')
     format: str = Input('json', short='f', choices=['json', 'xml', 'yaml'],

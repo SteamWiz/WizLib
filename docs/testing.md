@@ -26,6 +26,7 @@ The `WizLibTestCase` class is a subclass of `unittest.TestCase` that provides co
 |--------|-------------|
 | `patch_stream(val: str)` | Patch stream input such as pipes for StreamHandler |
 | `patch_ttyin(val: str)` | Patch input typed by a user in shell UI |
+| `patch_terminal(val: bool = True)` | Patch whether a person is at the terminal, so the command line asks for what a command needs (combine with `patch_ttyin`). `WizLibTestCase` has no terminal otherwise. |
 | `patcherr()` | Capture output from standard error |
 | `patchout()` | Capture output from standard output |
 
@@ -48,8 +49,9 @@ class MyAppTest(WizLibTestCase):
             self.assertIn('Dancing laughter', output.read())
     
     def test_user_interaction(self):
-        # Simulate user typing 'y' when prompted and capture stderr
-        with self.patch_ttyin('y'), self.patcherr() as error:
+        # A person at the terminal types 'y' to confirm; capture stderr
+        with self.patch_terminal(), self.patch_ttyin('y'), \
+                self.patcherr() as error:
             MyApp.start('delete', 'file.txt')
             
             # Check the error output
@@ -191,31 +193,15 @@ The `parse_run` method is a shortcut that parses the arguments and runs the comm
 
 ## Testing UI Interactions
 
-For testing UI interactions, you can use a combination of the patching methods and Python's mock library:
+Commands don't prompt (see [Command](command.md#two-phases)), so test a command with its inputs, and check the `Needs` issues it gives without them. To test the command line asking for them, patch the terminal and the keys typed:
 
 ```python
-from unittest.mock import patch
-from wizlib.ui import Chooser, Choice
-
-def test_ui_interaction(self):
-    # Create a chooser that the command will use
-    chooser = Chooser("Select operation", "add", [
-        Choice("add", "a"),
-        Choice("subtract", "s"),
-        Choice("multiply", "m")
-    ])
-    
-    # Patch the UI's get_option method to return a specific choice
-    with patch('myapp.ui.MyAppUI.get_option', return_value="multiply"):
-        # Create an app
-        app = MyApp()
-        
-        # Create and run a command that uses UI
-        command = InteractiveCalculateCommand(app, value1=5, value2=4)
-        result = command.execute()
-        
-        # Verify the result
-        self.assertEqual(20, result)  # 5 * 4 = 20
+def test_asks_for_operation(self):
+    with self.patch_terminal(), self.patch_ttyin('multiply\ny'), \
+            self.patchout() as output, self.patcherr():
+        MyApp.start('calculate', '--value', '5')
+    output.seek(0)
+    self.assertIn('Result: 25', output.read())
 ```
 
 ## Best Practices for Testing WizLib Applications

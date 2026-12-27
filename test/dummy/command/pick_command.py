@@ -11,6 +11,7 @@ class PickCommand(DummyCommand):
     position."""
 
     name = 'pick'
+    confirms = True
     fruit: str = Input(positional=True,
                        help='Name or number of the fruit; default 1')
 

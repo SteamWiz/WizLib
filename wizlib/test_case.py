@@ -32,6 +32,12 @@ class WizLibTestCase(TestCase):
         return patch('wizlib.io.ttyin', mock)
 
     @staticmethod
+    def patch_terminal(val: bool = True):
+        """Patch whether a person is at the terminal, for the CLI's prompts
+        for what a command needs (combine with patch_ttyin)"""
+        return patch('wizlib.io.isatty', Mock(return_value=val))
+
+    @staticmethod
     def patcherr():  # pragma: nocover
         return patch('sys.stderr', StringIO())
 

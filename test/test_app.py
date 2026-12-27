@@ -35,11 +35,43 @@ class DummyTest(WizLibTestCase):
         with self.patcherr(), self.patch_ttyin():
             DummyApp.start('dance')
 
-    def test_default_command(self):
-        with self.patchout() as o:
+    def test_no_command(self):
+        # No default command: usage on stderr, and a non-zero exit
+        with self.patchout() as o, self.patcherr() as e, \
+                self.assertRaises(SystemExit) as context:
             DummyApp.start(debug=True)
+        self.assertEqual(2, context.exception.code)
         o.seek(0)
-        self.assertIn('Stuck fast', o.read())
+        e.seek(0)
+        self.assertEqual('', o.read())
+        text = e.read()
+        self.assertIn('usage: dummy', text)
+        self.assertIn('a command is required', text)
+
+    def test_no_command_only_options(self):
+        with self.patcherr() as e, self.assertRaises(SystemExit) as context:
+            DummyApp.start('--config', 'test/dummy/config.yml')
+        self.assertEqual(2, context.exception.code)
+        e.seek(0)
+        self.assertIn('usage: dummy', e.read())
+
+    def test_no_command_doesnt_create_app(self):
+        with self.patcherr(), patch.object(DummyApp, '__init__') as init, \
+                self.assertRaises(SystemExit):
+            DummyApp.start()
+        init.assert_not_called()
+
+    def test_no_command_run(self):
+        DummyApp.initialize()
+        with self.patcherr() as e:
+            self.assertEqual(2, DummyApp().run())
+        e.seek(0)
+        self.assertIn('usage: dummy', e.read())
+
+    def test_no_default_command(self):
+        from test.dummy.command import DummyCommand
+        self.assertNotIn('default', vars(DummyCommand))
+        self.assertFalse(hasattr(DummyApp, 'dparser'))
 
     def test_parse_run(self):
         with self.patchout() as o:
@@ -52,21 +84,17 @@ class DummyTest(WizLibTestCase):
             DummyApp.start('error', debug=True)
 
     def test_cancel_command(self):
-        with \
-                self.patchout() as o, \
-                self.patcherr(), \
-                self.patch_ttyin("c"):
+        with self.patchout(), self.patcherr():
             a = DummyApp()
             with self.assertRaises(Cancelled) as context:
-                a.perform('eat')
+                a.perform('eat', {'fruit': 'nothing'})
         self.assertEqual('Sad', str(context.exception))
 
     def test_cancel_command_cli(self):
         with \
                 self.patchout() as o, \
-                self.patcherr() as e, \
-                self.patch_ttyin("c"):
-            DummyApp.start('eat')
+                self.patcherr() as e:
+            DummyApp.start('eat', 'nothing')
         o.seek(0)
         e.seek(0)
         self.assertEqual('', o.read())

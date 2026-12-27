@@ -74,7 +74,7 @@ if __name__ == '__main__':
 from wizlib.command import WizCommand
 
 class SampleCommand(WizCommand):
-    default = 'doit'
+    pass
 ```
 
 4. Create a command in `command/doit_command.py`:

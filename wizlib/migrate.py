@@ -464,6 +464,10 @@ class Migration:
         if 'handle_vals' in vars(cls):
             notes.append("handle_vals() is no longer called; rename it " +
                          "to prepare() (see docs/command.md, Two Phases)")
+        if issubclass(cls, WizCommand) and 'default' in vars(cls):
+            notes.append(f"default = {vars(cls)['default']!r} is no " +
+                         "longer used: WizLib 5 has no default command, " +
+                         "so people type the command; delete it")
         if issubclass(cls, Handler) and 'default' in vars(cls):
             notes.append(f"default = {vars(cls)['default']!r} is no " +
                          "longer used; delete it")

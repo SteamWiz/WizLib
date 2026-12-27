@@ -2,27 +2,19 @@
 # interfaces (shell, curses, Slack, etc) to drive the same data model without
 # the data model needing specific UI knowledge.
 #
-# Commands might call back to the UI for confirmations or arguments that are
-# previously omitted, using the get_ methods.
-
+# Commands only call send(). They don't prompt: they record what they need
+# with need() and confirm() (wizlib/command.py), and the CLI (wizlib/cli.py)
+# asks the person at the terminal for it with get_text() and get_option().
 #
-# UI end classes must implement the following interface:
+# UI end classes implement the following interface:
 #
-# start(): No arguments. Actually performs the operation of the UI. It might be
-# short running (in the case of a shell UI) or long-running (in the case of an
-# interactive UI).
+# send(value, emphasis): Output some text, with a semantic emphasis.
 #
-# output(intro=""): Output some multi-line text explaining an action, usually a
-# list of items being acted upon.
+# get_text(prompt, choices, default): Get a line of text from the user, with
+# the choices offered for completion and the default filled in.
 #
-# get_string(prompt, default=""): For arguments that are omitted, get a string
-# from the user. The prompt is just a word (like "Description") telling the
-# user what to input.
-#
-# get_confirmation(verb): For delete-oriented commands to confirm with the user
-# before proceeding. Verb is what we're asking the user to confirm. Description
-# can be multiple lines, as with get_string. Returns a boolean saying whether
-# the action is confirmed.
+# get_option(chooser): Get one of the chooser's choices from the user, and
+# return its value.
 
 import os
 import re
@@ -142,4 +134,16 @@ class Chooser(Prompt):
 class UI(ClassFamily):
 
     def send(self, value: str = '', emphasis: Emphasis = Emphasis.GENERAL):
+        """Output some text. Commands call this."""
         pass
+
+    def get_text(self, prompt: str = '', choices: list = [],
+                 default: str = ''):
+        """Get a line of text from the user. Only the CLI calls this, to ask
+        for an input a command needs."""
+        raise NotImplementedError
+
+    def get_option(self, chooser: Chooser):
+        """Get one of the chooser's choices from the user and return its
+        value. Only the CLI calls this, to ask for confirmation."""
+        raise NotImplementedError
