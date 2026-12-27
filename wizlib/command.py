@@ -6,6 +6,7 @@
 # does the work. WizApp.perform() runs them.
 
 from wizlib.class_family import ClassFamily
+from wizlib.inputs import Input
 from wizlib.inputs import inputs
 from wizlib.outcome import PROBLEMS
 from wizlib.super_wrapper import SuperWrapper
@@ -13,6 +14,13 @@ from wizlib.super_wrapper import SuperWrapper
 
 class CommandCancellation(BaseException):
     pass
+
+
+# Attributes a command has besides its declared inputs: set in __init__, or
+# read by WizLib from a command class. Members defined on WizCommand and its
+# bases are added below the class.
+RESERVED = {'app', 'confirmed', '_issues', '_by_position', 'name', 'key',
+            'default', 'aliases'}
 
 
 class WizCommand(ClassFamily, SuperWrapper):
@@ -24,6 +32,28 @@ class WizCommand(ClassFamily, SuperWrapper):
     # True if the command needs a person at a terminal (an editor, a
     # viewer). It runs on the CLI, and is refused elsewhere. Inherited.
     interactive = False
+
+    # Set while the codemod (wizlib/migrate.py) imports a 4.x app, whose
+    # commands may still define handle_vals()
+    _allow_legacy = False
+
+    def __init_subclass__(cls, **kwargs):
+        """Refuse inputs that would hide a member of WizCommand (such as an
+        input named issues or confirm), and WizLib 4's handle_vals(), which
+        is no longer called."""
+        super().__init_subclass__(**kwargs)
+        for attr, value in vars(cls).items():
+            if isinstance(value, Input) and attr in RESERVED:
+                raise TypeError(
+                    f"Input {cls.__name__}.{attr} hides WizCommand's " +
+                    f"{attr!r}: give the attribute another name (use " +
+                    f"Input(name={attr!r}) to keep the external name)")
+        if 'handle_vals' in vars(cls) and not WizCommand._allow_legacy:
+            raise TypeError(
+                f"{cls.__name__} defines handle_vals(), which WizLib 5 " +
+                "doesn't call: rename it to prepare(), move anything that " +
+                "saves into execute(), and replace prompts with need() and " +
+                "confirm()")
 
     def __init__(self, app=None, **vals):
         self.app = app
@@ -97,3 +127,7 @@ class WizCommand(ClassFamily, SuperWrapper):
         """Actually perform the command - override and wrap this via
         SuperWrapper"""
         return method(self, *args, **kwargs)
+
+
+RESERVED |= {a for k in WizCommand.__mro__[:-1] for a in vars(k)
+             if not a.startswith('__')}

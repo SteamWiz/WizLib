@@ -116,7 +116,8 @@ class WizApp:
             command.confirmed = bool(confirm)
             if not issues:
                 command.prepare()
-                issues = command.issues
+                # The private list: never a value an input could stand in for
+                issues = list(command._issues)
             if issues:
                 if command._by_position and not cli:
                     raise Incomplete(command._by_position, issues, messages)

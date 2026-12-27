@@ -70,6 +70,7 @@ options:
 
 - **Types**: the annotation gives the type: `str`, `int`, `float`, `bool`, or `list[...]` of one of those. An input without an annotation, or with another type, raises `TypeError`.
 - **Names**: the attribute is what the command's code uses (`self.queue_name`). `name=` is the external name every interface shows: `--queue` on the command line, `queue` in the schema. It defaults to the attribute name.
+- **Reserved attributes**: an input's attribute can't be the name of a `WizCommand` member, such as `issues`, `confirm`, `confirmed`, `need`, `prepare`, `by_position`, `execute`, `provided`, `app`, `status`, `interactive` or `name`; the class raises `TypeError`. Pick another attribute and keep the external name with `name=`, as in `issue_list: list[str] = Input(name='issues')`.
 - **Inheritance**: inputs are inherited. A subclass redeclares an input to change it and assigns `NO_INPUT` to drop one.
 - **Values**: `Input` is a non-data descriptor, so `self.markup` reads the value given, or else the default. Assigning `self.markup = ...` (for example in `prepare`) sets the value.
 - **Meaning shared by every interface**: `help`, `default`, `choices` (a list, or a callable that takes the app, for choices known only at run time), `required`, `label` (the short text used when asking a person for it) and `group` (inputs of the same group are mutually exclusive).
@@ -131,7 +132,7 @@ def prepare(self):
     self.confirm(f"Done {self.summarize()}", preview=self.selected_items_list)
 ```
 
-Always call `super().prepare()` first. `prepare()` replaces WizLib 4's `handle_vals()`: rename it, move anything that saves into `execute()`, and replace prompts with `need()` and `confirm()` (a `ui.get_text()` for a missing input usually becomes `required=True` with a `label=` on the declaration).
+Always call `super().prepare()` first. `prepare()` replaces WizLib 4's `handle_vals()`, and a command that still defines `handle_vals()` raises `TypeError` when its class is created: rename it, move anything that saves into `execute()`, and replace prompts with `need()` and `confirm()` (a `ui.get_text()` for a missing input usually becomes `required=True` with a `label=` on the declaration).
 
 The `provided()` method (which you should not override) helps you check if an input was provided. It counts `False` as provided, which is why `bool` inputs default to `None`.
 
@@ -305,4 +306,5 @@ Things to know:
 
 - A `store_true` flag is declared with no default, so it's `None` (not argparse's `False`) when not given, and `provided()` doesn't count it as given. The report lists these flags in a note rather than as differences. Check any code that tests such a flag with `is False`.
 - In a class with an input named like a builtin used in annotations (such as `list`), the codemod writes `typing.List[...]` (or `builtins.int` and so on) for that class's annotations, so add `import typing` or `import builtins` to the module. See the note under "Rules" above.
-- It doesn't convert `handle_vals()` to `prepare()`, and doesn't add `label=`s for inputs that `handle_vals()` asks for; do those by hand (see [Two Phases](#two-phases)).
+- An argument whose attribute is reserved (such as `--confirm`, see "Rules" above) gets a warning: rename the attribute in the declaration and in the command's code, and keep the external name with `name=`.
+- It doesn't convert `handle_vals()` to `prepare()` (it notes each class that defines one; while the codemod runs, such classes load without the usual `TypeError`), and doesn't add `label=`s for inputs that `handle_vals()` asks for; do those by hand (see [Two Phases](#two-phases)).

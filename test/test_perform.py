@@ -232,6 +232,15 @@ class TestNoSideEffects(PerformTestCase):
                 self.perform('pick')
         execute.assert_not_called()
 
+    def test_hidden_issues_doesnt_execute(self):
+        # perform() reads the recorded issues, not the public property, so
+        # a subclass attribute named issues can't make it run execute()
+        with patch.object(PaintCommand, 'issues', [], create=True), \
+                patch.object(PaintCommand, 'execute') as execute:
+            outcome = self.perform('paint', {'colour': 'red'})
+        execute.assert_not_called()
+        self.assertEqual('confirm', outcome.issues[0]['problem'])
+
     def test_nothing_printed(self):
         with self.patchout() as o, self.patcherr() as e:
             self.perform('paint', {'colour': 'red'})
@@ -380,6 +389,39 @@ class TestCommandMethods(WizLibTestCase):
         command.confirmed = True
         self.assertTrue(command.confirm('Sure?', preview='x'))
         self.assertEqual([], command.issues)
+
+
+class TestReservedNames(WizLibTestCase):
+
+    def test_input_hiding_member(self):
+        for attr in ['issues', 'confirm', 'confirmed', 'need', 'prepare',
+                     'by_position', 'execute', 'provided', 'app', 'status',
+                     'interactive', 'name']:
+            with self.subTest(attr), \
+                    self.assertRaisesRegex(TypeError, f"hides.*'{attr}'"):
+                type('Command', (WizCommand,),
+                     {attr: Input(), '__annotations__': {attr: str}})
+
+    def test_inherited_input_hiding_member(self):
+        with self.assertRaises(TypeError):
+            class Command(SingCommand):
+                issues: list[str] = Input()
+
+    def test_external_name_allowed(self):
+        class Command(WizCommand):
+            issue_list: list[str] = Input(name='issues')
+            confirm_text: str = Input(name='confirm')
+        attrs, issues = check_inputs(Command, {'issues': ['a']})
+        command = Command(**attrs)
+        command.confirm('Sure?')
+        self.assertEqual(['a'], command.issue_list)
+        self.assertEqual('confirm', command.issues[0]['problem'])
+
+    def test_handle_vals_refused(self):
+        with self.assertRaisesRegex(TypeError, 'prepare'):
+            class Command(WizCommand):
+                def handle_vals(self):
+                    pass
 
 
 class TestCheckInputs(WizLibTestCase):
