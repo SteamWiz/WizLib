@@ -10,6 +10,10 @@
 - [UIHandler](ui-handler.md)
 - [Best Practices](best-practices.md)
 
+# App protocol
+- [Protocol version 1](protocol.md)
+- [Design note](design/app-protocol.md)
+
 # General utilities
 - [ClassFamily](class-family.md)
 - [SuperWrapper](super-wrapper.md)

@@ -15,6 +15,7 @@ readchar = "^4.0.5"
 coverage = "^7.3.1"
 pycodestyle = "^2.11.0"
 autopep8 = "^2.0.4"
+jsonschema = "^4.26.0"
 
 [tool.poetry.group.development.dependencies]
 pytest = "^9.0.2"
