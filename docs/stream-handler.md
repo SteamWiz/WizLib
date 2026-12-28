@@ -47,6 +47,8 @@ myapp --stream input.txt process
 
 When another program runs a command with `WizApp.perform(..., stream=text)`, the command reads that text as `self.app.stream.text` for the run, and stdin isn't touched (`StreamHandler.from_text(text)`).
 
+In [protocol mode](wiz-app.md#protocol-mode), stdin carries the protocol's requests, so the StreamHandler never reads it. A `run` request's `stream` field is the command's `self.app.stream.text`. Without it, the text is that of the `--stream` file, if the app was started with one (read again for each request), or else empty.
+
 ## Example Usage in a Command
 
 Here's how you might use the StreamHandler in a command:

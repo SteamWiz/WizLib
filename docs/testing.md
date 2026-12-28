@@ -26,6 +26,7 @@ The `WizLibTestCase` class is a subclass of `unittest.TestCase` that provides co
 |--------|-------------|
 | `patch_stream(val: str)` | Patch stream input such as pipes for StreamHandler |
 | `patch_ttyin(val: str)` | Patch input typed by a user in shell UI |
+| `protocol(app_cls, *requests, options=None)` | Run a protocol session in-process and return the responses (see [Testing Protocol Mode](#testing-protocol-mode)) |
 | `patch_terminal(val: bool = True)` | Patch whether a person is at the terminal, so the command line asks for what a command needs (combine with `patch_ttyin`). `WizLibTestCase` has no terminal otherwise. |
 | `patcherr()` | Capture output from standard error |
 | `patchout()` | Capture output from standard output |
@@ -203,6 +204,24 @@ def test_asks_for_operation(self):
     output.seek(0)
     self.assertIn('Result: 25', output.read())
 ```
+
+## Testing Protocol Mode
+
+`protocol(app_cls, *requests, options=None)` runs a session of the [app protocol](protocol.md) in-process and returns the responses, parsed, in order. Each request is a dict, sent as one line of JSON, or a string, sent as the line itself (for parse errors and framing). `options` are the app-level options, keyed by name as `describe` lists them, such as `{'config': 'test/myapp.yml'}`; a dict as `config` injects config data. The process's streams aren't swapped, and stdin isn't read. The test fails if the app can't start.
+
+```python
+def test_add_needs_markup(self):
+    responses = self.protocol(
+        MyApp,
+        {'jsonrpc': '2.0', 'id': 1, 'method': 'run',
+         'params': {'command': 'add', 'inputs': {}}},
+        {'jsonrpc': '2.0', 'id': 2, 'method': 'describe'},
+        options={'config': {'myapp': {'dir': self.tmpdir}}})
+    self.assertEqual('needs', responses[0]['result']['outcome'])
+    self.assertEqual(1, responses[1]['result']['protocol'])
+```
+
+To check the responses against the protocol, validate them with the JSON Schemas in WizLib's `docs/protocol/v1` (see WizLib's `test/test_protocol.py`).
 
 ## Best Practices for Testing WizLib Applications
 

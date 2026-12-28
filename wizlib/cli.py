@@ -60,11 +60,14 @@ def main(app_cls):  # pragma: nocover
 
 
 def start(app_cls, *args, debug=False):
-    """Parse the arguments, create the app and run the command. Exits 2 if
-    the arguments are wrong (an unknown command, arguments left over, a bad
-    value; one line to stderr, even with debug, and the command doesn't run),
-    if the command needs more, or if no command is given; and 1 on an error
-    (unless debug, which raises the original exception)."""
+    """Parse the arguments, create the app and run the command. With no
+    command (app-level options at most), serve the app protocol on stdin and
+    stdout until EOF instead (protocol mode, wizlib/protocol.py), and exit 0,
+    or 1 if the app can't start. Exits 2 if the arguments are wrong (an
+    unknown command, arguments left over, a bad value; one line to stderr,
+    even with debug, and the command doesn't run) or if the command needs
+    more; and 1 on an error (unless debug, which raises the original
+    exception)."""
     status = 0
     try:
         initialize(app_cls)
@@ -75,7 +78,8 @@ def start(app_cls, *args, debug=False):
         if ns is None:
             pass  # The command doesn't run
         elif ns.command is None and not hasattr(ns, 'help'):
-            status = no_command(app_cls.parser)
+            from wizlib import protocol
+            status = protocol.main(app_cls, vars(ns))
         else:
             app = app_cls(**vars(ns))
             status = run(app, vars(ns))
@@ -106,8 +110,8 @@ def usage_error(parser, error):
 
 
 def no_command(parser):
-    """No command was given: print the usage to stderr and return 2. (Later,
-    protocol mode.)"""
+    """No command was given to run(): print the usage to stderr and return
+    2. (start() serves the app protocol when no command is given.)"""
     print(parser.format_usage(), end='', file=sys.stderr)
     print(f"{parser.prog}: a command is required; see {parser.prog} --help",
           file=sys.stderr)

@@ -7,6 +7,7 @@ from .command import DummyCommand
 
 
 class DummyApp(WizApp):
+    """A dummy app, for testing WizLib"""
 
     base = DummyCommand
     handlers = [StreamHandler, ConfigHandler, UIHandler]

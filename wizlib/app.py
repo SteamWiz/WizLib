@@ -22,6 +22,13 @@ class WizApp:
     # Name of this app, used in argparse (override)
     name = ''
 
+    # Version and description of this app, as the app protocol's describe
+    # reports them (override). If empty, describe uses the version of the
+    # installed distribution that provides the app's package, and the app
+    # class's own docstring.
+    version = ''
+    description = ''
+
     # Base command class, typically defined in command/__init__.py (override)
     base = None
 
@@ -79,7 +86,9 @@ class WizApp:
 
         cli=True is for the command line client, which has a person at hand
         and fulfils needs within the same run: interactive commands may run,
-        and the position rule doesn't apply.
+        and the position rule doesn't apply. A SystemExit from the command
+        propagates only with cli=True; otherwise it's Failed, like any other
+        exception, with the phase it was raised in.
 
         The declared constraints are checked first; if any fail, prepare()
         doesn't run, and the outcome is Needs with those issues. Otherwise
@@ -155,6 +164,12 @@ class WizApp:
         except Exception as error:
             raise Failed(str(error), phase, type(error).__name__,
                          messages) from error
+        except SystemExit as error:
+            # The CLI exits as asked; any other caller gets an outcome
+            if cli:
+                raise
+            raise Failed(str(error), phase, 'SystemExit',
+                         messages) from error
         return Ok(None if result is None else str(result),
                   command.status or None, messages)
 
@@ -207,8 +222,8 @@ class WizApp:
         outcome as the CLI does. May be called more than once. With a person
         at the terminal, it asks for what the command needs. Returns the exit
         status: 0, or 2 if the command needs more and there's no terminal
-        (the issues are printed to stderr) or no command is given. Errors
-        are raised (see perform())."""
+        (the issues are printed to stderr) or no command is given (protocol
+        mode is only for start()). Errors are raised (see perform())."""
         from wizlib import cli
         return cli.run(self, vals)
 

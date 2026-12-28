@@ -305,6 +305,21 @@ class TestErrors(PerformTestCase):
         self.assertEqual('prepare', context.exception.phase)
         self.assertEqual('KeyError', context.exception.type)
 
+    def test_failed_from_system_exit(self):
+        with patch.object(PaintCommand, 'prepare',
+                          side_effect=SystemExit(3)):
+            with self.assertRaises(Failed) as context:
+                self.perform('paint', {'colour': 'red'})
+        self.assertEqual('prepare', context.exception.phase)
+        self.assertEqual('SystemExit', context.exception.type)
+        self.assertIsInstance(context.exception.__cause__, SystemExit)
+
+    def test_system_exit_on_cli(self):
+        with patch.object(SingCommand, 'execute', side_effect=SystemExit(3)):
+            with self.assertRaises(SystemExit) as context:
+                self.perform('sing', cli=True)
+        self.assertEqual(3, context.exception.code)
+
     def test_cancelled_command(self):
         with self.assertRaises(Cancelled) as context:
             self.perform('eat', {'fruit': 'nothing'})
