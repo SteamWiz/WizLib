@@ -23,6 +23,7 @@ A Python framework that simplifies the creation of command-line interface (CLI) 
 - **When developing tests**: Always consult the [Test helpers](testing.md) documentation for proper mocking and testing of WizLib components
 - **When working with configuration**: Refer to the [ConfigHandler](config-handler.md) documentation for details on how to access and manage configuration values
 - **When implementing commands**: Review the [Command](command.md) documentation for best practices and required methods
+- **When moving an app from WizLib 4.x**: Follow [Upgrading to WizLib 5.0](upgrading.md)
 
 
 ## Approach

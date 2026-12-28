@@ -9,6 +9,7 @@
 - [StreamHandler](stream-handler.md)
 - [UIHandler](ui-handler.md)
 - [Best Practices](best-practices.md)
+- [Upgrading to WizLib 5.0](upgrading.md)
 
 # App protocol
 - [Protocol version 1](protocol.md)

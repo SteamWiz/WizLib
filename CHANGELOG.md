@@ -2,6 +2,36 @@
 
 <!-- version list -->
 
+## v5.0.0: breaking changes and upgrade notes
+
+WizLib 5.0 breaks every app built on 4.x. Apps stay on 4.x until they're migrated, following the [upgrade guide](https://wizlib.steamwiz.io/upgrading.html) (`docs/upgrading.md`).
+
+WizLib 5.0 speaks **version 1 of the app protocol**, specified in [App protocol](https://wizlib.steamwiz.io/protocol.html) (`docs/protocol.md`). `describe` reports it as `"protocol": 1`.
+
+### Breaking Changes
+
+- `WizCommand.add_args()` and `Handler.add_args()` are removed. Commands and handlers declare their inputs as annotated `Input` attributes (`wizlib.inputs`), and the command line is rendered from the declarations. `Handler.default` is replaced by the default of the handler's declared option. `python -m wizlib.migrate module:AppClass` writes the declarations and checks them with an equivalence report.
+- `handle_vals()` is replaced by `prepare()`, which has no lasting side effects; a command class that defines `handle_vals()` raises `TypeError` when it's created.
+- Commands no longer prompt. They report what they need with `need()` (or `required=True` with `label=` on a declaration), ask for confirmation with `confirm()`, and call `by_position()` when they select by position. Only the command line calls `ui.get_text()` and `ui.get_option()`.
+- A command that calls `confirm()` must declare `confirms = True` (`TypeError` otherwise). WizLib renders `--yes`/`-y` for such commands only, and an input of such a command can't be named `yes` or use `-y`.
+- Default commands are removed, with the `default` attribute and the `dparser` fallback. Starting an app with no command starts protocol mode; `WizApp.run()` with no command prints the usage and returns 2.
+- `WizApp.run()` performs the command with the new `WizApp.perform()` and returns an exit status. Per-run cleanup goes in `WizApp.cleanup()`.
+- Without a terminal, a command that still needs something prints its issues to stderr and exits with status 2.
+- Unknown commands, and arguments left over after a command's, are reported in one line to stderr with exit status 2, and nothing runs.
+- The base `UI` declares `get_text()` and `get_option()`, which raise `NotImplementedError` unless a UI implements them.
+- An unset `bool` input is `None`, not `False`, so `provided()` doesn't count it as given.
+- An input can't use the attribute name of a `WizCommand` member (such as `issues` or `confirm`); use another attribute with `name=` for the external name.
+- `RED` and `RESET` move from `wizlib.app` to `wizlib.cli`.
+
+### Features
+
+- Protocol mode: an app started without a command reads JSON-RPC 2.0 requests on stdin, one per line, and answers on stdout, with `describe` (the app, its options and its commands' inputs as JSON Schema) and `run` (outcomes `ok` and `needs`, and the errors `incomplete`, `failed`, `cancelled` and `interactive`).
+- `WizApp.perform()` runs a command in two phases and returns an outcome (`wizlib.outcome`).
+- At a terminal, the command line asks for what a command needs within the same run, so people keep their prompts and confirmations.
+- `interactive = True` marks commands that need a person at a terminal; protocol mode refuses them.
+- `WizApp.version` and `WizApp.description`, reported by `describe`.
+- `WizLibTestCase.protocol()` runs a protocol session in-process for conformance tests, and `WizLibTestCase.patch_terminal()` simulates a person at the terminal.
+
 ## v4.1.0 (2026-10-17)
 
 ### Bug Fixes

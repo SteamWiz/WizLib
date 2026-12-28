@@ -13,7 +13,7 @@
 # executed as it is.
 #
 # See docs/design/app-protocol.md, sections 5 and 9, and "Using the codemod"
-# in docs/command.md.
+# in docs/upgrading.md.
 
 import argparse
 from argparse import ArgumentError
@@ -463,7 +463,7 @@ class Migration:
                     f"external name with name={spec.name or spec.attr!r}")))
         if 'handle_vals' in vars(cls):
             notes.append("handle_vals() is no longer called; rename it " +
-                         "to prepare() (see docs/command.md, Two Phases)")
+                         "to prepare() (see docs/upgrading.md, step 2)")
         if issubclass(cls, WizCommand) and 'default' in vars(cls):
             notes.append(f"default = {vars(cls)['default']!r} is no " +
                          "longer used: WizLib 5 has no default command, " +

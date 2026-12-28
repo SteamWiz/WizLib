@@ -41,11 +41,9 @@ WizApp provides the following methods that you can use without overriding:
 
 `main()`, `start()` and `initialize()` delegate to the command line interface in `wizlib/cli.py` (`cli.main(app_cls)`, `cli.start(app_cls, *args, debug=False)` and `cli.initialize(app_cls)`). The parsers are rendered from the inputs that the commands and handlers declare; see [Command](command.md).
 
-## No default command
+## Starting without a command
 
-There's no default command: people type the command (`myapp doit`, not `myapp`). Starting an app with no command (or with only app-level options) starts protocol mode (below).
-
-WizLib 4's `default` attribute on the base command, and the `dparser` that parsed it, are gone. Delete the attribute, and update any docs or scripts that run the app without a command. The codemod (`python -m wizlib.migrate`) notes the attribute.
+People type the command (`myapp doit`). Starting an app with no command (or with only app-level options) starts protocol mode (below). Apps coming from WizLib 4.x: see [Upgrading to WizLib 5.0](upgrading.md#5-no-more-default-command).
 
 ## Basic Usage
 

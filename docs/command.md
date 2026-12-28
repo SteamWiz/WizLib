@@ -19,7 +19,7 @@ When implementing a command, you:
 
 ## Declared Inputs
 
-A command declares each of its inputs once, as an annotated class attribute whose value is an `Input` (from `wizlib.inputs`). WizLib renders the command line from the declarations, and the same declarations describe the command to other interfaces (the app protocol's `describe`).
+A command declares each of its inputs once, as an annotated class attribute whose value is an `Input` (from `wizlib.inputs`). WizLib renders the command line from the declarations, and the same declarations describe the command to other interfaces (the app protocol's `describe`). To convert a WizLib 4.x app, see [Upgrading to WizLib 5.0](upgrading.md), which covers the codemod that writes the declarations.
 
 ```python
 from wizlib.inputs import Input, NO_INPUT
@@ -132,7 +132,7 @@ def prepare(self):
     self.confirm(f"Done {self.summarize()}", preview=self.selected_items_list)
 ```
 
-Always call `super().prepare()` first. `prepare()` replaces WizLib 4's `handle_vals()`, and a command that still defines `handle_vals()` raises `TypeError` when its class is created: rename it, move anything that saves into `execute()`, and replace prompts with `need()` and `confirm()` (a `ui.get_text()` for a missing input usually becomes `required=True` with a `label=` on the declaration).
+Always call `super().prepare()` first. To bring a command over from WizLib 4.x, see [Upgrading to WizLib 5.0](upgrading.md).
 
 The `provided()` method (which you should not override) helps you check if an input was provided. It counts `False` as provided, which is why `bool` inputs default to `None`.
 
@@ -308,50 +308,3 @@ class ProcessCommand(MyAppCommand):
         self.status = f"Processed {self.filename} successfully"
         return result
 ```
-
-## Upgrading from `add_args()`
-
-WizLib 5.0 removes `add_args()` from commands and handlers. Replace each `parser.add_argument()` call with an `Input` declaration, for example:
-
-| `add_args()` | Declaration |
-|---|---|
-| `parser.add_argument('--style')` | `style: str = Input()` |
-| `parser.add_argument('--value', type=float)` | `value: float = Input()` |
-| `parser.add_argument('--curve', '-c')` | `curve: str = Input(short='c')` |
-| `parser.add_argument('song', default='yum', nargs='?')` | `song: str = Input('yum', positional=True)` |
-| `parser.add_argument('--all', action='store_true')` | `all: bool = Input()` |
-| `parser.add_argument('--tag', action='append')` | `tag: list[str] = Input()` |
-
-A handler's `default` class attribute becomes the default of its declared option.
-
-### Using the codemod
-
-The codemod writes the declarations for you. Install WizLib 5.0, then run it from the directory you'd run the app from, against the app's code while it still has its `add_args()` methods:
-
-```
-python -m wizlib.migrate myapp:MyApp
-```
-
-The argument is `module:AppClass`. The codemod imports the app, builds each command's and handler's parser the 4.x way (calling `add_args()`), and prints:
-
-- **For each class, the declarations to paste into its body**: only what differs from its parent class, and `attr = NO_INPUT` for an input the class drops (an `add_args()` that doesn't call `super()`). Every class in the command family is compared with its parent, including intermediate classes with no `name`, and classes that don't override `add_args()` but change what it adds (for example through a class attribute that it reads, like `choices=cls.states`). A class with nothing to declare gets `pass`. Handlers in WizLib 4.x style (a `default` attribute, or their own `add_args()`) are included; handlers that already declare inputs, like WizLib's own, are left out.
-- **Notes** where a declaration replaces a class attribute of the same name (delete the old attribute: the declared default comes from argparse's `default=`, not from the class attribute), and where a handler's `default` attribute is no longer used.
-- **Warnings**, naming the class and the argument, for anything the declarations can't express, such as an option whose value is optional (`nargs='?'` on an option), `store_false`, `store_const`, `count`, custom `Action` classes, `type=` other than `int`, `float` or `str`, `metavar=` on an option, a fixed `nargs`, more than one long or short option string, a required mutually exclusive group, `set_defaults()`, and positionals whose order changes. Each warning tells you what the declaration does instead (or that the argument is left out), and appears once, in the class that introduces it.
-- **An equivalence report**: it parses generated sample command lines (no arguments, each option alone and with valid and invalid values, pairs of options, zero to several positionals) with the old parser and with the one rendered from the declarations, and lists every difference with the command line and both results. Command lines that both parsers reject count as the same.
-
-The output is valid Python, with everything but the declarations commented out. It writes no files: you paste the declarations in and delete `add_args()`. It exits with status 1 if the report has differences, and 0 if it's clean.
-
-```python
-# test.migrate_app.command.view_command
-class ViewCommand(QueueCommand):
-    list: bool = Input(short='l', help='One per line')
-    tag: typing.List[str] = Input(short='t', choices=['red', 'green'])
-    dry_run: bool = Input(name='dry-run')
-```
-
-Things to know:
-
-- A `store_true` flag is declared with no default, so it's `None` (not argparse's `False`) when not given, and `provided()` doesn't count it as given. The report lists these flags in a note rather than as differences. Check any code that tests such a flag with `is False`.
-- In a class with an input named like a builtin used in annotations (such as `list`), the codemod writes `typing.List[...]` (or `builtins.int` and so on) for that class's annotations, so add `import typing` or `import builtins` to the module. See the note under "Rules" above.
-- An argument whose attribute is reserved (such as `--confirm`, see "Rules" above) gets a warning: rename the attribute in the declaration and in the command's code, and keep the external name with `name=`.
-- It doesn't convert `handle_vals()` to `prepare()` (it notes each class that defines one; while the codemod runs, such classes load without the usual `TypeError`), and doesn't add `label=`s for inputs that `handle_vals()` asks for; do those by hand (see [Two Phases](#two-phases)).
