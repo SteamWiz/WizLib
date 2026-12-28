@@ -19,6 +19,7 @@
 
 import importlib.metadata
 import json
+import math
 import os
 import sys
 from pathlib import Path
@@ -105,12 +106,34 @@ def serve(app_cls, vals=None, stdin=None, stdout=None, stderr=None,
                      f'see "{name} --help" for commands\n')
         stderr.flush()
     for line in stdin:
-        response = handle_line(app_cls, vals, line)
-        if response is not None:
-            stdout.write(json.dumps(response, ensure_ascii=False,
-                                    default=str) + '\n')
+        message = handle_line(app_cls, vals, line)
+        if message is not None:
+            stdout.write(encode(message) + '\n')
             stdout.flush()
     return 0
+
+
+def encode(message):
+    """One response as one line of strict JSON (no NaN or Infinity) that
+    encodes as UTF-8. Text is written as is, unless it has a lone surrogate
+    (from an escape such as \\ud800 in a request), and then it's escaped. If
+    the response can't be encoded at all, it becomes a failed error with
+    the same id, so the session carries on."""
+    try:
+        text = json.dumps(message, ensure_ascii=False, allow_nan=False,
+                          default=str)
+        text.encode('utf-8')
+        return text
+    except UnicodeEncodeError:
+        return json.dumps(message, allow_nan=False, default=str)
+    except Exception as error:
+        return json.dumps(response(message.get('id'),
+                                   error=failed(error, 'execute')))
+
+
+def failed(error, phase):
+    """An unexpected exception as the error object of a failed error"""
+    return Failed(str(error), phase, type(error).__name__).as_dict()
 
 
 def error_text(error):
@@ -153,9 +176,16 @@ def error(id, code, message):
 
 
 def valid_id(value):
-    """A request id: a string or a number, never null or a boolean"""
-    return isinstance(value, (str, int, float)) and \
-        not isinstance(value, bool)
+    """A request id: a string or a number, never null or a boolean, and
+    never a number too large to write back (such as 1e999)"""
+    if isinstance(value, float):
+        return math.isfinite(value)
+    return isinstance(value, (str, int)) and not isinstance(value, bool)
+
+
+def reject_constant(name):
+    """NaN, Infinity and -Infinity aren't JSON"""
+    raise ValueError(f"Not JSON: {name}")
 
 
 def handle_line(app_cls, vals, line):
@@ -169,8 +199,8 @@ def handle_line(app_cls, vals, line):
     if not line.strip():
         return None
     try:
-        message = json.loads(line)
-    except ValueError:
+        message = json.loads(line, parse_constant=reject_constant)
+    except (ValueError, RecursionError):
         return error(None, PARSE_ERROR, 'Parse error')
     if isinstance(message, list):
         return error(None, INVALID_REQUEST, 'Batches are not supported')
@@ -196,6 +226,9 @@ def handle_line(app_cls, vals, line):
         return response(id, METHODS[method](app_cls, vals, message))
     except PerformError as outcome:
         return response(id, error=outcome.as_dict())
+    except Exception as unexpected:
+        # A safety net, so that every request gets a response
+        return response(id, error=failed(unexpected, 'execute'))
 
 
 def describe(app_cls, vals, message):

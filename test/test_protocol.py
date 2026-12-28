@@ -2,7 +2,7 @@
 # in-process with WizLibTestCase.protocol(), every response checked against
 # the specification's JSON Schemas, and one session in a subprocess.
 
-from io import BytesIO, StringIO
+from io import BytesIO, StringIO, TextIOWrapper
 import json
 import os
 from pathlib import Path
@@ -10,7 +10,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import threading
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from test.dummy import DummyApp
 from test.test_protocol_spec import validator
@@ -32,6 +32,13 @@ def run(id, command, inputs=None, **fields):
     if inputs is not None:
         params['inputs'] = inputs
     return request(id, 'run', params)
+
+
+def strict(line):
+    """Parse one line of output as strict JSON: no NaN or Infinity"""
+    def reject(name):
+        raise ValueError(f"Not JSON: {name}")
+    return json.loads(line, parse_constant=reject)
 
 
 def failing_new_app():
@@ -222,6 +229,65 @@ class TestInvalidRequests(ProtocolTestCase):
                     {'jsonrpc': '2.0', 'id': id, 'method': 'describe'},
                     -32600)
                 self.assertIsNone(response['id'])
+
+    def test_nested_too_deeply(self):
+        responses = self.session('[' * 100000, '{"a":' * 100000,
+                                 run(2, 'sing'))
+        self.assertEqual([None, None, 2], [r['id'] for r in responses])
+        self.assertEqual([-32700, -32700],
+                         [r['error']['code'] for r in responses[:2]])
+
+    def test_not_json_constants(self):
+        for constant in ('NaN', 'Infinity', '-Infinity'):
+            with self.subTest(constant=constant):
+                response = self.error(
+                    '{"jsonrpc":"2.0","id":%s,"method":"describe"}' %
+                    constant, -32700)
+                self.assertIsNone(response['id'])
+        response = self.error(
+            '{"jsonrpc":"2.0","id":1,"method":"run",' +
+            '"params":{"command":"sing","inputs":{"song":NaN}}}', -32700)
+        self.assertIsNone(response['id'])
+
+    def test_id_too_large(self):
+        # Valid JSON, but Python reads it as infinity, which can't be
+        # written back
+        response = self.error(
+            '{"jsonrpc":"2.0","id":1e999,"method":"describe"}', -32600)
+        self.assertIsNone(response['id'])
+
+    def test_lone_surrogate(self):
+        # An escaped lone surrogate can't be written as UTF-8, so it's
+        # written escaped, on a stdout that only takes UTF-8
+        lines = ['{"jsonrpc":"2.0","id":2,"method":"run",' +
+                 '"params":{"command":"\\ud800"}}',
+                 '{"jsonrpc":"2.0","id":"\\udc00","method":"describe",' +
+                 '"params":{"x":1}}',
+                 json.dumps(run(4, 'sing', {'song': 'é'}))]
+        buffer = BytesIO()
+        stdout = TextIOWrapper(buffer, encoding='utf-8', newline='\n')
+        stdin = StringIO(''.join(line + '\n' for line in lines))
+        status = protocol.serve(DummyApp, {}, stdin, stdout, StringIO())
+        self.assertEqual(0, status)
+        stdout.flush()
+        output = buffer.getvalue().decode('utf-8').splitlines()
+        responses = [strict(line) for line in output]
+        self.check([], responses)
+        self.assertEqual([2, '\udc00', 4], [r['id'] for r in responses])
+        self.assertEqual('Unknown command: \ud800',
+                         responses[0]['error']['message'])
+        self.assertIn('\\ud800', output[0])
+        self.assertEqual(-32602, responses[1]['error']['code'])
+        self.assertIn('Singing é', output[2])
+
+    def test_unencodable_response(self):
+        # A safety net: a response that can't be written at all becomes a
+        # failed error with the same id
+        line = protocol.encode(protocol.response(3, {'x': float('nan')}))
+        response = strict(line)
+        self.assertEqual(3, response['id'])
+        self.assertEqual(-32002, response['error']['code'])
+        self.assertEqual('ValueError', response['error']['data']['type'])
 
     def test_unknown_method(self):
         response = self.error(request(11, 'list'), -32601)
@@ -432,6 +498,32 @@ class TestErrors(ProtocolTestCase):
             error = self.error(run(1, 'sing'), -32002)['error']
         self.assertEqual('execute', error['data']['phase'])
         self.assertEqual('SystemExit', error['data']['type'])
+
+    def test_failed_from_system_exit_in_prepare(self):
+        with patch('test.dummy.command.paint_command.PaintCommand.prepare',
+                   side_effect=SystemExit(3)):
+            error = self.error(run(1, 'paint', {'colour': 'red'}),
+                               -32002)['error']
+        self.assertEqual({'phase': 'prepare', 'type': 'SystemExit',
+                          'messages': []}, error['data'])
+
+    def test_failed_from_system_exit_in_cleanup(self):
+        with patch.object(DummyApp, 'cleanup', side_effect=SystemExit(3)):
+            error = self.error(run(1, 'sing'), -32002)['error']
+        self.assertEqual('execute', error['data']['phase'])
+        self.assertEqual('SystemExit', error['data']['type'])
+
+    def test_unexpected_error_is_answered(self):
+        # A safety net: an exception that escapes a method still gets a
+        # response, with the request's id, and the session carries on
+        with patch.dict(protocol.METHODS,
+                        {'run': Mock(side_effect=RuntimeError('Oops'))}):
+            responses = self.session(run(5, 'sing'), request(6, 'describe'))
+        self.assertEqual({'code': -32002, 'message': 'Oops', 'data': {
+            'phase': 'execute', 'type': 'RuntimeError', 'messages': []}},
+            responses[0]['error'])
+        self.assertEqual(5, responses[0]['id'])
+        self.assertEqual(1, responses[1]['result']['protocol'])
 
     def test_failed_in_cleanup(self):
         with patch.object(DummyApp, 'cleanup',
@@ -700,6 +792,15 @@ class TestStartup(ProtocolTestCase):
         with self.assertRaises(KeyError):
             self.protocol(DummyApp, request(1, 'describe'),
                           options={'verbose': True})
+
+    def test_helper_is_strict(self):
+        # The helper fails the test on output that isn't strict JSON or
+        # can't be written as UTF-8
+        for text in ('{"id":NaN}', '{"id":"\ud800"}'):
+            with self.subTest(text=text), \
+                    patch.object(protocol, 'encode', return_value=text), \
+                    self.assertRaises(ValueError):
+                self.protocol(DummyApp, request(1, 'describe'))
 
     def test_hint(self):
         stderr = StringIO()

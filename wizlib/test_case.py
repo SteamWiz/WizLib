@@ -73,4 +73,15 @@ class WizLibTestCase(TestCase):
         status = protocol.serve(app_cls, vals, stdin, stdout, stderr)
         if status:
             self.fail(f"Protocol mode didn't start: {stderr.getvalue()}")
-        return [json.loads(x) for x in stdout.getvalue().splitlines()]
+        # Strict: the output must encode as UTF-8, and be JSON without NaN
+        # or Infinity
+        text = stdout.getvalue()
+        text.encode('utf-8')
+        return [json.loads(x, parse_constant=_not_json)
+                for x in text.splitlines()]
+
+
+def _not_json(name):
+    """NaN, Infinity and -Infinity aren't JSON, so they're never in a
+    response"""
+    raise ValueError(f"Not JSON in a response: {name}")

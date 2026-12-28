@@ -86,7 +86,9 @@ class WizApp:
 
         cli=True is for the command line client, which has a person at hand
         and fulfils needs within the same run: interactive commands may run,
-        and the position rule doesn't apply.
+        and the position rule doesn't apply. A SystemExit from the command
+        propagates only with cli=True; otherwise it's Failed, like any other
+        exception, with the phase it was raised in.
 
         The declared constraints are checked first; if any fail, prepare()
         doesn't run, and the outcome is Needs with those issues. Otherwise
@@ -161,6 +163,12 @@ class WizApp:
             raise Cancelled(str(cancellation), messages) from cancellation
         except Exception as error:
             raise Failed(str(error), phase, type(error).__name__,
+                         messages) from error
+        except SystemExit as error:
+            # The CLI exits as asked; any other caller gets an outcome
+            if cli:
+                raise
+            raise Failed(str(error), phase, 'SystemExit',
                          messages) from error
         return Ok(None if result is None else str(result),
                   command.status or None, messages)
