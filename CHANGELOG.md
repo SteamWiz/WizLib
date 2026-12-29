@@ -2,6 +2,117 @@
 
 <!-- version list -->
 
+## v5.0.0 (2026-12-29)
+
+### Bug Fixes
+
+- Answer every protocol request, with strict JSON that always encodes
+  ([#36](https://github.com/SteamWiz/WizLib/pull/36),
+  [`298884a`](https://github.com/SteamWiz/WizLib/commit/298884a4f2fd9824f7bbac6fbd69c898f3044a3f))
+
+- Read inputs safely on Python 3.14, reject duplicate input names and drop one-member exclusive
+  groups ([#30](https://github.com/SteamWiz/WizLib/pull/30),
+  [`a3c9f4c`](https://github.com/SteamWiz/WizLib/commit/a3c9f4cc95a12b440b0173c6a774b32c7d673f3c))
+
+- Read recorded issues privately and refuse inputs that hide WizCommand members or handle_vals()
+  ([#33](https://github.com/SteamWiz/WizLib/pull/33),
+  [`a571e64`](https://github.com/SteamWiz/WizLib/commit/a571e64206865feeb3725255cd8d5b28e76460d6))
+
+- Report unknown commands and leftover arguments in one line with exit status 2 (#18)
+  ([#35](https://github.com/SteamWiz/WizLib/pull/35),
+  [`9fb1a18`](https://github.com/SteamWiz/WizLib/commit/9fb1a18eaace38654c3cc287e98577b1ac8c0d97))
+
+### Chores
+
+- **deps**: Bump the actions group with 4 updates
+  ([`76b1aab`](https://github.com/SteamWiz/WizLib/commit/76b1aab7541fde4a267d791e19d59d928c9f029d))
+
+### Documentation
+
+- Design note for a local MCP server in WizLib apps
+  ([#20](https://github.com/SteamWiz/WizLib/pull/20),
+  [`706b7ad`](https://github.com/SteamWiz/WizLib/commit/706b7ad8164f1f9e67cead2201ef9fea0e1bb26d))
+
+- Design note for the WizLib app protocol ([#20](https://github.com/SteamWiz/WizLib/pull/20),
+  [`706b7ad`](https://github.com/SteamWiz/WizLib/commit/706b7ad8164f1f9e67cead2201ef9fea0e1bb26d))
+
+- Keep the MCP design note to the design ([#20](https://github.com/SteamWiz/WizLib/pull/20),
+  [`706b7ad`](https://github.com/SteamWiz/WizLib/commit/706b7ad8164f1f9e67cead2201ef9fea0e1bb26d))
+
+- Propose interface-neutral command inputs in the MCP design note
+  ([#20](https://github.com/SteamWiz/WizLib/pull/20),
+  [`706b7ad`](https://github.com/SteamWiz/WizLib/commit/706b7ad8164f1f9e67cead2201ef9fea0e1bb26d))
+
+- Record the decisions on the app protocol note's open questions
+  ([#20](https://github.com/SteamWiz/WizLib/pull/20),
+  [`706b7ad`](https://github.com/SteamWiz/WizLib/commit/706b7ad8164f1f9e67cead2201ef9fea0e1bb26d))
+
+- Redesign the note around a WizLib app protocol ([#20](https://github.com/SteamWiz/WizLib/pull/20),
+  [`706b7ad`](https://github.com/SteamWiz/WizLib/commit/706b7ad8164f1f9e67cead2201ef9fea0e1bb26d))
+
+- Specify app protocol version 1 with JSON Schemas (#21)
+  ([#29](https://github.com/SteamWiz/WizLib/pull/29),
+  [`65faaf4`](https://github.com/SteamWiz/WizLib/commit/65faaf47df10e8c4d9774e0073133e27381a986e))
+
+- Unwrap hard-wrapped lines in the MCP design note
+  ([#20](https://github.com/SteamWiz/WizLib/pull/20),
+  [`706b7ad`](https://github.com/SteamWiz/WizLib/commit/706b7ad8164f1f9e67cead2201ef9fea0e1bb26d))
+
+- WizLib 5.0 upgrade guide and changelog (#28) ([#37](https://github.com/SteamWiz/WizLib/pull/37),
+  [`9d55505`](https://github.com/SteamWiz/WizLib/commit/9d555058c300b9fa016f0ccdb10af8606f07b808))
+
+### Features
+
+- Add app-level config_separator for single-string ConfigHandler lookups (#7)
+  ([#19](https://github.com/SteamWiz/WizLib/pull/19),
+  [`a382605`](https://github.com/SteamWiz/WizLib/commit/a382605fc3bb13fcb5b6345d8a3025a10aded361))
+
+- Add protocol mode, JSON-RPC over stdin and stdout with describe and run
+  ([#36](https://github.com/SteamWiz/WizLib/pull/36),
+  [`298884a`](https://github.com/SteamWiz/WizLib/commit/298884a4f2fd9824f7bbac6fbd69c898f3044a3f))
+
+- Add python -m wizlib.migrate codemod with an equivalence report (#24)
+  ([#32](https://github.com/SteamWiz/WizLib/pull/32),
+  [`f0c1352`](https://github.com/SteamWiz/WizLib/commit/f0c13528e419f12cff1d4ab01c8bbc2e07424f87))
+
+- Declare command inputs with Input and NO_INPUT and render them to JSON Schema
+  ([#30](https://github.com/SteamWiz/WizLib/pull/30),
+  [`a3c9f4c`](https://github.com/SteamWiz/WizLib/commit/a3c9f4cc95a12b440b0173c6a774b32c7d673f3c))
+
+- Declared inputs (Input, NO_INPUT) and JSON Schema rendering
+  ([#30](https://github.com/SteamWiz/WizLib/pull/30),
+  [`a3c9f4c`](https://github.com/SteamWiz/WizLib/commit/a3c9f4cc95a12b440b0173c6a774b32c7d673f3c))
+
+- Prompt for needs at a terminal, add --yes, remove default commands (#26)
+  ([#34](https://github.com/SteamWiz/WizLib/pull/34),
+  [`2be3d61`](https://github.com/SteamWiz/WizLib/commit/2be3d61a6127c366d541b2bd8ddbd8507d2a1974))
+
+- Protocol mode, JSON-RPC over stdin and stdout with describe and run
+  ([#36](https://github.com/SteamWiz/WizLib/pull/36),
+  [`298884a`](https://github.com/SteamWiz/WizLib/commit/298884a4f2fd9824f7bbac6fbd69c898f3044a3f))
+
+- Render the CLI from declared inputs and remove add_args()
+  ([#31](https://github.com/SteamWiz/WizLib/pull/31),
+  [`7dcfb69`](https://github.com/SteamWiz/WizLib/commit/7dcfb69ef3cd4ee2f816e54b8e36847192051bda))
+
+- Render the CLI from declared inputs in wizlib/cli.py and remove add_args()
+  ([#31](https://github.com/SteamWiz/WizLib/pull/31),
+  [`7dcfb69`](https://github.com/SteamWiz/WizLib/commit/7dcfb69ef3cd4ee2f816e54b8e36847192051bda))
+
+- Two-phase commands and WizApp.perform() ([#33](https://github.com/SteamWiz/WizLib/pull/33),
+  [`a571e64`](https://github.com/SteamWiz/WizLib/commit/a571e64206865feeb3725255cd8d5b28e76460d6))
+
+- Two-phase commands with prepare(), need(), confirm(), by_position() and WizApp.perform()
+  ([#33](https://github.com/SteamWiz/WizLib/pull/33),
+  [`a571e64`](https://github.com/SteamWiz/WizLib/commit/a571e64206865feeb3725255cd8d5b28e76460d6))
+
+### Testing
+
+- Accept Python 3.13 argparse help format in CLI help tests
+  ([#31](https://github.com/SteamWiz/WizLib/pull/31),
+  [`7dcfb69`](https://github.com/SteamWiz/WizLib/commit/7dcfb69ef3cd4ee2f816e54b8e36847192051bda))
+
+
 ## v5.0.0: breaking changes and upgrade notes
 
 WizLib 5.0 breaks every app built on 4.x. Apps stay on 4.x until they're migrated, following the [upgrade guide](https://wizlib.steamwiz.io/upgrading.html) (`docs/upgrading.md`).
