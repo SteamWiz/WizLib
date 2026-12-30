@@ -6,6 +6,8 @@
 #     str, int, float  type= as needed (none for str)
 #     bool             action='store_true'
 #     list[T]          nargs='*' (positional) or action='append' (option)
+#     rest=True        nargs=REMAINDER: the rest of the command line, as is
+#                      (see wizlib/parser.py for '--' and the usage line)
 #     choices=         choices= (a list; callable choices are left out)
 #     default=         default=
 #     help=            help=
@@ -25,6 +27,7 @@
 # calls the UI's get_text() and get_option(); commands only call send().
 
 from argparse import ArgumentError
+from argparse import REMAINDER
 import inspect
 import os
 import shlex
@@ -37,6 +40,7 @@ from wizlib.inputs import inputs
 from wizlib.outcome import Cancelled
 from wizlib.outcome import Failed
 from wizlib.outcome import Needs
+from wizlib.parser import RestAction
 from wizlib.parser import WizParser
 from wizlib.ui import Choice
 from wizlib.ui import Chooser
@@ -267,6 +271,11 @@ def initialize(app_cls):
         if command.confirms:
             add_yes(subparser, command)
     for handler in app_cls.handlers:
+        for input in inputs(handler).values():
+            if input.rest:
+                raise TypeError(
+                    f"Input {input!r} takes the rest of the command line, " +
+                    "which only a command's input can")
         add_inputs(app_cls.parser, handler)
 
 
@@ -315,7 +324,12 @@ def add_inputs(parser, cls):
 
 def add_input(parser, input):
     """Render one input as an argparse argument"""
-    parser.add_argument(*argument_names(input), **argument_options(input))
+    action = parser.add_argument(*argument_names(input),
+                                 **argument_options(input))
+    if input.rest:
+        # argparse may count a REMAINDER positional as required; it isn't,
+        # it's [] when nothing is left (required=True is checked later)
+        action.required = False
 
 
 def argument_names(input):
@@ -348,7 +362,11 @@ def argument_options(input):
             options['type'] = boolean if item is bool else item
         if isinstance(input.choices, (list, tuple)):
             options['choices'] = list(input.choices)
-    if input.positional:
+    if input.rest:
+        options['metavar'] = input.name
+        options['nargs'] = REMAINDER
+        options['action'] = RestAction
+    elif input.positional:
         options['metavar'] = input.name
         if is_list:
             options['nargs'] = '+' if required else '*'

@@ -64,7 +64,7 @@ options:
   --when WHEN, -w WHEN  Plan it for this date instead
 ```
 
-`Input(default=None, *, name=None, short=None, positional=False, help=None, choices=None, required=False, label=None, group=None)`
+`Input(default=None, *, name=None, short=None, positional=False, help=None, choices=None, required=False, label=None, group=None, rest=False)`
 
 ### Rules
 
@@ -74,7 +74,7 @@ options:
 - **Inheritance**: inputs are inherited. A subclass redeclares an input to change it and assigns `NO_INPUT` to drop one.
 - **Values**: `Input` is a non-data descriptor, so `self.markup` reads the value given, or else the default. Assigning `self.markup = ...` (for example in `prepare`) sets the value.
 - **Meaning shared by every interface**: `help`, `default`, `choices` (a list, or a callable that takes the app, for choices known only at run time), `required`, `label` (the short text used when asking a person for it) and `group` (inputs of the same group are mutually exclusive).
-- **Command line only**: `short=` (the one-letter option, `-q`) and `positional=` (a positional argument instead of an `--option`). Other interfaces ignore them.
+- **Command line only**: `short=` (the one-letter option, `-q`), `positional=` (a positional argument instead of an `--option`) and `rest=` (the rest of the command line, see [Passing arguments through](#passing-arguments-through)). Other interfaces ignore them.
 - **Description**: the command's own docstring is its description in `myapp <command> --help`, and its first paragraph is the summary in `myapp --help`. Docstrings aren't inherited from base commands.
 - **Handlers** declare the app-level options the same way (see below).
 
@@ -94,10 +94,37 @@ Each command's parser is rendered from its inputs, in declaration order (base cl
 | `help=` | `help=` |
 | `required=True` | positional: `nargs=None` (`'+'` for a list); option: `required=True`; unless the input has a `label` |
 | `group=` | a mutually exclusive group (for a group with more than one input) |
+| `rest=True` | `nargs=argparse.REMAINDER`: every argument from where it starts, unchanged; shown as `[name ...]` |
 
 Options are named `--<name>` and `-<short>`; the parsed value goes to the attribute. A positional is shown with its `name`. A positional that isn't required is optional (`nargs='?'`, or `'*'` for a list).
 
 **A required input with a `label` is optional on the command line** (`nargs='?'`, `'*'` for a list, or an option that isn't required), so a person can leave it out and be asked for it. Other interfaces still list it as required.
+
+### Passing arguments through
+
+A command that runs another program, the way `sudo`, `env` or `timeout` do, can pass that program's arguments through unchanged. Declare a `list[str]` input with `rest=True`:
+
+```python
+class DescribeCommand(MyAppCommand):
+    """Describe another app"""
+
+    name = 'describe'
+    verbose: bool = Input(short='v', help='Say more')
+    program: str = Input(name='app', positional=True, required=True,
+                         help='The app to describe')
+    args: list[str] = Input(rest=True, help='Arguments for the app')
+```
+
+```
+$ myapp describe busy --config ~/work/.busy.yml -v
+```
+
+gives `program == 'busy'` and `args == ['--config', '~/work/.busy.yml', '-v']`: the `-v` belongs to `busy`, not to `describe`. The command's own options go before the rest starts (`myapp describe -v busy --config x`). The usage line shows the input as `[args ...]`, and `--help` lists it with its help.
+
+- **Where it starts**: at the first argument that isn't one of the command's own options, once every other positional input has its value. From there on, everything goes into the list as is, including arguments that look like options (even the command's own, such as `-v` or `--help`) and `--`. A `--` before the rest starts ends the command's options as usual and isn't part of it, so `myapp describe -- -x a` gives `program == '-x'` and `args == ['a']`, while `myapp describe busy -- a` gives `args == ['--', 'a']`.
+- **Value**: `[]` when nothing is left, unless the input has a `default`.
+- **Other interfaces**: it's an ordinary `list[str]`: an array of strings in the protocol's schema, and the values come as a JSON array of strings.
+- **Rules**, checked when the app starts (`TypeError` otherwise): its type is `list[str]`; a command has at most one; it comes after every other positional input, in the effective order (base classes first, see [Rules](#rules)); it has no `choices`, `group` or `short`. A handler can't declare one. `required=True` works as for any list: `[]` is missing.
 
 ## Handler Options
 
