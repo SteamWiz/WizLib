@@ -51,7 +51,10 @@ class RestAction(Action):
     list. If it's the parser's first positional, a '--' it starts with came
     before any positional, so it ends the options and is dropped. (A later
     positional doesn't take the '--' that follows it, see WizParser, so a
-    '--' right after one is part of the remainder.)"""
+    '--' right after one is part of the remainder.)
+
+    Reads the private parser._actions. Checked against Python 3.11, 3.13
+    and 3.14, see WizParser._get_nargs_pattern."""
 
     def __call__(self, parser, namespace, values, option_string=None):
         values = list(values)
@@ -92,7 +95,12 @@ class WizParser(ArgumentParser):
 
     def _get_nargs_pattern(self, action):
         """In a parser with a REMAINDER positional, the other positionals
-        don't take a '--' that follows them, so it starts the remainder"""
+        don't take a '--' that follows them, so it starts the remainder.
+
+        Overrides a private argparse method and relies on the pattern it
+        returns ending in '-*)' for a positional. Checked against Python
+        3.11, 3.13 and 3.14; CI runs only 3.11, so recheck with
+        test/test_parser.py and test/test_cli.py on a new Python version."""
         pattern = super()._get_nargs_pattern(action)
         if not action.option_strings and \
                 action.nargs not in (REMAINDER, SUPPRESS) and \
