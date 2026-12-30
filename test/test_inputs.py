@@ -378,3 +378,103 @@ class TestInputSchema(TestCase):
         class B(A):
             b: int = Input()
         self.assertEqual(list(input_schema(B)['properties']), ['a', 'b'])
+
+
+class WrapCommand(WizCommand):
+    times: int = Input(short='t')
+    program: str = Input(name='app', positional=True, required=True)
+    args: list[str] = Input(rest=True, help='Arguments for the app')
+
+
+class TestRestInput(TestCase):
+    """An input that takes the rest of the command line (rest=True)"""
+
+    def test_attributes(self):
+        i = inputs(WrapCommand)['args']
+        self.assertTrue(i.rest)
+        self.assertTrue(i.positional)
+        self.assertEqual(i.type, list[str])
+        self.assertFalse(inputs(WrapCommand)['program'].rest)
+
+    def test_reads_empty_list_when_not_given(self):
+        self.assertEqual([], WrapCommand().args)
+        self.assertEqual(['-v'], WrapCommand(args=['-v']).args)
+
+    def test_default(self):
+        class C(WizCommand):
+            args: list[str] = Input(['--help'], rest=True)
+        self.assertEqual(['--help'], C().args)
+
+    def test_typing_list(self):
+        class C(WizCommand):
+            args: List[str] = Input(rest=True)
+        self.assertTrue(inputs(C)['args'].rest)
+
+    def test_schema(self):
+        self.assertEqual(input_schema(WrapCommand)['properties']['args'], {
+            'type': 'array', 'items': {'type': 'string'},
+            'description': 'Arguments for the app'})
+
+    def test_two_rest_inputs(self):
+        class C(WizCommand):
+            a: list[str] = Input(rest=True)
+            b: list[str] = Input(rest=True)
+        with self.assertRaisesRegex(TypeError, 'two rest inputs'):
+            inputs(C)
+
+    def test_positional_after_rest(self):
+        class C(WizCommand):
+            args: list[str] = Input(rest=True)
+            app_name: str = Input(positional=True)
+        with self.assertRaisesRegex(TypeError, r'C\.app_name.*after'):
+            inputs(C)
+
+    def test_positional_after_rest_inherited(self):
+        # The effective order counts: a subclass's positional comes after
+        # its base's rest input
+        class C(WrapCommand):
+            more: str = Input(positional=True)
+        with self.assertRaisesRegex(TypeError, 'after the rest input'):
+            inputs(C)
+
+    def test_positional_after_dropped_rest(self):
+        class C(WrapCommand):
+            args = NO_INPUT
+            more: str = Input(positional=True)
+        self.assertEqual(['times', 'program', 'more'], list(inputs(C)))
+
+    def test_redeclared_positional_keeps_its_place(self):
+        class C(WrapCommand):
+            program: str = Input(name='app', positional=True)
+        self.assertEqual(['times', 'program', 'args'], list(inputs(C)))
+
+    def test_options_after_rest(self):
+        class C(WrapCommand):
+            loud: bool = Input()
+        self.assertEqual(['times', 'program', 'args', 'loud'],
+                         list(inputs(C)))
+
+    def test_wrong_types(self):
+        for type_ in (str, int, list[int], List[bool]):
+            with self.subTest(type_=type_):
+                class C(WizCommand):
+                    args: type_ = Input(rest=True)
+                with self.assertRaisesRegex(TypeError, 'must be list'):
+                    inputs(C)
+
+    def test_no_choices_group_or_short(self):
+        for keyword in ({'choices': ['a']}, {'group': 'g'}, {'short': 'a'}):
+            with self.subTest(keyword=keyword):
+                with self.assertRaisesRegex(TypeError, 'rest=True'):
+                    Input(rest=True, **keyword)
+
+    def test_required_counts_empty_as_missing(self):
+        from wizlib.inputs import check_inputs
+
+        class C(WizCommand):
+            args: list[str] = Input(rest=True, required=True)
+        attrs, issues = check_inputs(C, {'args': []})
+        self.assertEqual([{'input': 'args', 'problem': 'missing',
+                           'message': 'args'}], issues)
+        attrs, issues = check_inputs(C, {'args': ['--', '-v']})
+        self.assertEqual(({'args': ['--', '-v']}, []), (attrs, issues))

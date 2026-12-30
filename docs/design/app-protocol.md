@@ -249,7 +249,7 @@ Rules:
 - **Inheritance**: inputs are inherited. A subclass redeclares an input to change it and uses `NO_INPUT` to drop one.
 - **Values**: `Input` is a non-data descriptor, so `self.markup` reads the value given, or else the default, as today's plain class attributes do.
 - **Meaning shared by every interface**: `help`, `default`, `choices` (a list, or a callable of the app for choices known only at run time), `required`, `label` (the short text used when asking for it) and `group` (mutually exclusive inputs).
-- **CLI-only hints**, ignored elsewhere: `short=` and `positional=`.
+- **CLI-only hints**, ignored elsewhere: `short=`, `positional=` and `rest=` (a `list[str]` positional that takes the rest of the command line unchanged, for commands that pass arguments through to another program; added after 5.0).
 - **Description**: the command's docstring, in CLI help and in `describe`.
 - **Handlers** declare their options the same way (`config: str = Input(short='c')`), which gives `describe` its `options`.
 
@@ -267,6 +267,7 @@ The first draft's `prompt=` becomes `required=True` plus `label=`: a required in
 | `help=` | `help=` | `description` |
 | `required=True` | positional `nargs=None`/`'+'`, or `required=True`, unless the CLI may ask for it | listed in `required` |
 | `group=` | mutually exclusive group | an entry in `exclusive` |
+| `rest=True` | `nargs=REMAINDER` | `array` of `string` |
 
 On the CLI, a required input with a `label` is rendered as optional (`nargs='?'`), so that a person can leave it out and be asked. `describe` lists it as required.
 

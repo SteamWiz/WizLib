@@ -420,3 +420,191 @@ class TestUsageErrors(WizLibTestCase):
             DummyApp.parser.parse_args(['frobnicate'])
         with self.assertRaises(ArgumentError):
             DummyApp.parser.parse_args(['sing', 'la', 'extra'])
+
+
+class RestCommand(WizCommand):
+    """Run another program"""
+
+    opt: str = Input(short='o', help='An option of the command')
+    program: str = Input(name='app', positional=True, help='The program')
+    args: list[str] = Input(rest=True, help='Arguments for the program')
+
+
+class OnlyRestCommand(WizCommand):
+    opt: str = Input(short='o')
+    args: list[str] = Input(rest=True)
+
+
+class RequiredRestCommand(WizCommand):
+    program: str = Input(name='app', positional=True, required=True)
+    args: list[str] = Input(rest=True, required=True)
+
+
+class TestRestRendering(WizLibTestCase):
+    """A rest input (rest=True) takes the rest of the command line as is"""
+
+    def rest(self, cls, *args):
+        vals = parse(cls, *args)
+        return vals.get('program'), vals['args'], vals.get('opt')
+
+    def test_options_after_app(self):
+        self.assertEqual(('busy', ['--config', 'x', '-v'], None),
+                         self.rest(RestCommand, 'busy', '--config', 'x',
+                                   '-v'))
+
+    def test_nothing_after_app(self):
+        self.assertEqual(('busy', [], None), self.rest(RestCommand, 'busy'))
+
+    def test_nothing_at_all(self):
+        self.assertEqual((None, [], None), self.rest(RestCommand))
+
+    def test_own_options_before_app(self):
+        self.assertEqual(('busy', ['--config', 'x'], '1'),
+                         self.rest(RestCommand, '--opt', '1', 'busy',
+                                   '--config', 'x'))
+
+    def test_own_option_after_app_goes_to_rest(self):
+        self.assertEqual(('busy', ['--opt', '2', '-o', '3'], '1'),
+                         self.rest(RestCommand, '-o', '1', 'busy', '--opt',
+                                   '2', '-o', '3'))
+
+    def test_help_after_app_goes_to_rest(self):
+        self.assertEqual(('busy', ['--help'], None),
+                         self.rest(RestCommand, 'busy', '--help'))
+
+    def test_double_dash_after_app_kept(self):
+        self.assertEqual(('busy', ['--', 'x'], None),
+                         self.rest(RestCommand, 'busy', '--', 'x'))
+        self.assertEqual(('busy', ['--'], None),
+                         self.rest(RestCommand, 'busy', '--'))
+        self.assertEqual(('busy', ['x', '--', '-y'], None),
+                         self.rest(RestCommand, 'busy', 'x', '--', '-y'))
+        self.assertEqual(('busy', ['-o', '3', '--', '--', 'z'], None),
+                         self.rest(RestCommand, 'busy', '-o', '3', '--',
+                                   '--', 'z'))
+
+    def test_double_dash_before_app_ends_options(self):
+        self.assertEqual(('-o', ['x'], '1'),
+                         self.rest(RestCommand, '-o', '1', '--', '-o', 'x'))
+        self.assertEqual((None, [], None), self.rest(RestCommand, '--'))
+
+    def test_only_rest(self):
+        self.assertEqual((None, ['x', '-o', '2'], '1'),
+                         self.rest(OnlyRestCommand, '-o', '1', 'x', '-o',
+                                   '2'))
+        self.assertEqual((None, [], None), self.rest(OnlyRestCommand))
+
+    def test_only_rest_double_dash_ends_options(self):
+        self.assertEqual((None, ['--config', 'x'], None),
+                         self.rest(OnlyRestCommand, '--', '--config', 'x'))
+        self.assertEqual((None, ['--', 'x'], None),
+                         self.rest(OnlyRestCommand, '--', '--', 'x'))
+        self.assertEqual((None, ['x', '--'], None),
+                         self.rest(OnlyRestCommand, 'x', '--'))
+
+    def test_only_rest_unknown_option_first(self):
+        # The rest starts at the first argument that isn't the command's
+        # own option; an unknown option before it is an error, as usual
+        with self.assertRaises(ArgumentError):
+            parse(OnlyRestCommand, '--config', 'x')
+
+    def test_required_rest_not_required_by_parser(self):
+        # Missing is reported by the declared constraints, not argparse
+        self.assertEqual(('busy', [], None),
+                         self.rest(RequiredRestCommand, 'busy'))
+
+    def test_help_usage_and_listing(self):
+        text = help_text(RestCommand)
+        usage = text.split('\n\n')[0]
+        self.assertTrue(usage.rstrip().endswith('[app] [args ...]'), usage)
+        self.assertRegex(text, r'\n  args +Arguments for the program')
+        self.assertRegex(text, r'\n  app +The program')
+
+    def test_usage_required_app(self):
+        usage = parser(RequiredRestCommand).format_usage()
+        self.assertTrue(usage.rstrip().endswith('app [args ...]'), usage)
+
+    def test_missing_required_app_names_only_app(self):
+        with self.assertRaisesRegex(ArgumentError, r'required: app$'):
+            parse(RequiredRestCommand)
+
+
+class LocalCommand(WizCommand):
+    _family_imported = True
+
+
+class TwoRestCommand(LocalCommand):
+    name = 'tworest'
+    a: list[str] = Input(rest=True)
+    b: list[str] = Input(rest=True)
+
+
+class LocalApp(DummyApp):
+    base = LocalCommand
+    name = 'local'
+
+
+class RestHandler(Handler):
+    name = 'rest'
+    rest: list[str] = Input(rest=True)
+
+
+class TestRestErrors(WizLibTestCase):
+    """A misplaced rest input fails when the app starts, whatever the
+    command line"""
+
+    def test_initialize(self):
+        with self.assertRaisesRegex(TypeError, 'two rest inputs'):
+            from wizlib.cli import initialize
+            initialize(LocalApp)
+
+    def test_start(self):
+        for args in [(), ('--help',), ('tworest',)]:
+            with self.subTest(args=args):
+                with self.patcherr() as e, \
+                        self.assertRaises(SystemExit) as exit:
+                    LocalApp.start(*args)
+                self.assertEqual(1, exit.exception.code)
+                e.seek(0)
+                self.assertIn('TypeError', e.read())
+
+    def test_handler_rest_refused(self):
+        class RestApp(DummyApp):
+            handlers = DummyApp.handlers + [RestHandler]
+        with self.assertRaisesRegex(TypeError, "only a command's"):
+            RestApp.initialize()
+
+
+class TestRestApp(WizLibTestCase):
+    """The rest of the command line, through the whole app"""
+
+    def start(self, *args):
+        with self.patchout() as o:
+            DummyApp.start(*args, debug=True)
+        o.seek(0)
+        return o.read()
+
+    def test_options_after_app(self):
+        self.assertEqual("busy ['--config', 'x', '-v'] x1",
+                         self.start('wrap', 'busy', '--config', 'x', '-v'))
+
+    def test_nothing_after_app(self):
+        self.assertEqual("busy [] x1", self.start('wrap', 'busy'))
+
+    def test_own_option_before_app(self):
+        self.assertEqual("busy ['--config', 'x', '-t', '3'] x2",
+                         self.start('wrap', '--times', '2', 'busy',
+                                    '--config', 'x', '-t', '3'))
+
+    def test_app_options_before_command(self):
+        self.assertEqual("busy ['-u', 'x'] x1",
+                         self.start('-u', 'shell', 'wrap', 'busy', '-u', 'x'))
+
+    def test_double_dash(self):
+        self.assertEqual("busy ['--', '-v'] x1",
+                         self.start('wrap', 'busy', '--', '-v'))
+
+    def test_help(self):
+        text = self.start('wrap', '--help')
+        self.assertIn('[--times TIMES] [app] [args ...]', text)
+        self.assertIn('Arguments for the program', text)

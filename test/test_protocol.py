@@ -917,3 +917,37 @@ class TestSubprocess(WizLibTestCase):
         # The command's print() went to stderr, not the protocol stream
         self.assertEqual(b'', rest)
         self.assertIn(b'HELLO!', err)
+
+
+class TestRestInput(ProtocolTestCase):
+    """An input that takes the rest of the command line is an array of
+    strings in the protocol"""
+
+    def test_describe(self):
+        result = self.one(request(1, 'describe'))['result']
+        wrap = next(c for c in result['commands'] if c['name'] == 'wrap')
+        self.assertEqual(['times', 'app', 'args'],
+                         list(wrap['inputs']['properties']))
+        self.assertEqual({'type': 'array', 'items': {'type': 'string'},
+                          'description': 'Arguments for the program'},
+                         wrap['inputs']['properties']['args'])
+
+    def test_run(self):
+        result = self.one(run(1, 'wrap', {
+            'app': 'busy', 'args': ['--config', 'x', '--', '-v']}))['result']
+        self.assertEqual("busy ['--config', 'x', '--', '-v'] x1",
+                         result['result'])
+
+    def test_run_without_it(self):
+        result = self.one(run(1, 'wrap', {'app': 'busy'}))['result']
+        self.assertEqual("busy [] x1", result['result'])
+
+    def test_run_invalid(self):
+        for value in ('--config x', ['--config', 3], [None], {'a': 'b'},
+                      True):
+            with self.subTest(value=value):
+                result = self.one(run(1, 'wrap', {
+                    'app': 'busy', 'args': value}))['result']
+                self.assertEqual('needs', result['outcome'])
+                self.assertEqual([('args', 'invalid')], [
+                    (i['input'], i['problem']) for i in result['issues']])

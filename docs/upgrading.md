@@ -29,6 +29,7 @@ WizLib 5.0 removes `add_args()` from commands and handlers. Each command declare
 | `parser.add_argument('--all', action='store_true')` | `all: bool = Input()` |
 | `parser.add_argument('--tag', action='append')` | `tag: list[str] = Input()` |
 | `parser.add_argument('--queue', '-q', dest='queue_name')` | `queue_name: str = Input(name='queue', short='q')` |
+| `parser.add_argument('args', nargs=argparse.REMAINDER)` | `args: list[str] = Input(rest=True)` (see [below](#passing-arguments-through)) |
 | `parser.add_argument('--yes', '-y', action='store_true')` | nothing: declare `confirms = True` (see [step 2](#confirmations-become-confirm)) |
 
 An `add_args()` that doesn't call `super().add_args()` drops its parent's inputs: assign `NO_INPUT` (from `wizlib.inputs`) to each one it drops.
@@ -46,6 +47,35 @@ class MoodHandler(Handler):
     name = 'mood'
     mood: str = Input('calm', short='m')
 ```
+
+### Passing arguments through
+
+A command that passes the rest of its command line to another program used `nargs=argparse.REMAINDER`. Declare a `list[str]` input with `rest=True` instead (see [Passing arguments through](command.md#passing-arguments-through)); the command line stays the same:
+
+```python
+# WizLib 4.x
+class DescribeCommand(MyAppCommand):
+    name = 'describe'
+
+    @classmethod
+    def add_args(cls, parser):
+        super().add_args(parser)
+        parser.add_argument('app')
+        parser.add_argument('args', nargs=argparse.REMAINDER)
+
+# WizLib 5.0
+class DescribeCommand(MyAppCommand):
+    """Describe another app"""
+
+    name = 'describe'
+    program: str = Input(name='app', positional=True, required=True,
+                         help='The app to describe')
+    args: list[str] = Input(rest=True, help='Arguments for the app')
+```
+
+`myapp describe busy --config x -v` still gives `args == ['--config', 'x', '-v']`, and `args` is `[]` (not `None`) when nothing follows. One difference: argparse dropped a `--` right after `app` (`myapp describe busy -- x` gave `['x']`), and WizLib keeps it (`['--', 'x']`). The rest input must come after every other positional input. (`app` is a `WizCommand` member, so the attribute is `program`, with `app` as its external name.)
+
+`rest=` is new in WizLib 5.1. The codemod doesn't write it: it warns that `nargs='...'` can't be expressed and leaves the argument out, so add the declaration by hand.
 
 ### Using the codemod
 

@@ -11,6 +11,13 @@
 #         markup: str = Input(positional=True, required=True, label='Item')
 #         queue_name = NO_INPUT
 #
+# An input declared with rest=True takes the rest of the command line, as
+# is, the way `sudo` or `env` pass arguments through to another program:
+#
+#     class DescribeCommand(WizCommand):
+#         app_name: str = Input(name='app', positional=True, required=True)
+#         args: list[str] = Input(rest=True, help='Arguments for the app')
+#
 # An input named like a builtin (e.g. `list`) shadows the builtin in the rest
 # of the class body, so a later `list[str]` annotation there fails: when the
 # class is created (Python 3.11-3.13), or when its annotations are read, as
@@ -32,15 +39,25 @@ SCALAR_TYPES = {
 class Input:
     """One declared input of a command. A non-data descriptor: on an
     instance, it reads the value given (set in the instance's __dict__, as
-    WizCommand.__init__ does) or else the default."""
+    WizCommand.__init__ does) or else the default. A rest input (rest=True)
+    is positional and reads [] when nothing was given and it has no
+    default."""
 
     def __init__(self, default=None, *, name=None, short=None,
                  positional=False, help=None, choices=None, required=False,
-                 label=None, group=None):
+                 label=None, group=None, rest=False):
+        if rest and choices is not None:
+            raise TypeError("An input with rest=True can't have choices")
+        if rest and group is not None:
+            raise TypeError("An input with rest=True can't have a group")
+        if rest and short is not None:
+            raise TypeError("An input with rest=True is positional, so it " +
+                            "can't have a short option")
         self.default = default
         self._name = name
         self.short = short
-        self.positional = positional
+        self.positional = positional or rest
+        self.rest = bool(rest)
         self.help = help
         self.choices = choices
         self.required = required
@@ -56,7 +73,10 @@ class Input:
     def __get__(self, obj, objtype=None):
         if obj is None:
             return self
-        return obj.__dict__.get(self.attr, self.default)
+        value = obj.__dict__.get(self.attr, self.default)
+        if value is None and self.rest:
+            return []
+        return value
 
     @property
     def name(self):
@@ -124,7 +144,8 @@ def inputs(cls):
     """The effective inputs of a class, as a dict of attribute name to
     Input, in declaration order (base classes first; a redeclared input keeps
     its place). Includes inherited inputs and redeclared ones, and leaves out
-    those dropped with NO_INPUT."""
+    those dropped with NO_INPUT. A misplaced rest input raises TypeError
+    (see check_rest())."""
     result = {}
     for klass in reversed(cls.__mro__):
         # A copy: on Python 3.14+, reading the annotations (value.type) caches
@@ -135,7 +156,33 @@ def inputs(cls):
                 result[attr] = value
             elif value is NO_INPUT:
                 result.pop(attr, None)
+    check_rest(cls, result.values())
     return result
+
+
+def check_rest(cls, effective):
+    """A class has at most one rest input; it's a list[str], and comes after
+    every other positional input, in the effective order. Raise TypeError
+    otherwise."""
+    rest = None
+    for input in effective:
+        if input.rest:
+            if rest is not None:
+                raise TypeError(
+                    f"{cls.__name__} has two rest inputs, {rest!r} and " +
+                    f"{input!r}: a command takes at most one")
+            type_ = input.type
+            if typing.get_origin(type_) is not list or \
+                    typing.get_args(type_) != (str,):
+                raise TypeError(
+                    f"Input {input!r} takes the rest of the command line, " +
+                    f"so its type must be list[str], not {type_!r}")
+            rest = input
+        elif input.positional and rest is not None:
+            raise TypeError(
+                f"Positional input {input!r} of {cls.__name__} comes after " +
+                f"the rest input {rest!r}, which must be the last " +
+                "positional input")
 
 
 def type_schema(type_):

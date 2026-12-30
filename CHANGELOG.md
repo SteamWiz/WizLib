@@ -2,6 +2,12 @@
 
 <!-- version list -->
 
+## Since v5.0.0: notes
+
+### Features
+
+- Pass-through arguments: an input declared with `Input(rest=True)` (a `list[str]`) takes the rest of the command line unchanged, including arguments that look like options and `--`, as `nargs=argparse.REMAINDER` did in WizLib 4.x. It comes after every other positional input, at most one per command (`TypeError` when the app starts otherwise), shows as `[name ...]` in the usage line, and is an array of strings in the protocol. See [Passing arguments through](https://wizlib.steamwiz.io/command.html#passing-arguments-through).
+
 ## v5.0.0 (2026-12-29)
 
 ### Bug Fixes
