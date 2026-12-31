@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "wizlib"
-version = "5.0.0"
+version = "5.1.0"
 description = "Build configurable CLI tools easily in Python (a framework)"
 authors = ["Steampunk Wizard <wizlib@steamwiz.io>"]
 license = "MIT"

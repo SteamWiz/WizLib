@@ -2,6 +2,20 @@
 
 <!-- version list -->
 
+## v5.1.0 (2026-12-31)
+
+### Continuous Integration
+
+- Pin steamwiz/actions workflows to v1.1.0 (#39) ([#40](https://github.com/SteamWiz/WizLib/pull/40),
+  [`34726b5`](https://github.com/SteamWiz/WizLib/commit/34726b5b79ba2c43abb7fc8d24dc68d343b95d98))
+
+### Features
+
+- Declared input for the rest of the command line, Input(rest=True) (#41)
+  ([#42](https://github.com/SteamWiz/WizLib/pull/42),
+  [`96647dc`](https://github.com/SteamWiz/WizLib/commit/96647dced91b56d6cf3d328cbf2d317fec2e4b6c))
+
+
 ## Since v5.0.0: notes
 
 ### Features
